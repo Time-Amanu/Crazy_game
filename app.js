@@ -756,13 +756,13 @@
   }
 
   function computeSeatCoords(totalOpponents) {
-    // Clean perimeter positions hugging the oval poker rail
+    // Clean perimeter positions hugging the outer oval poker rail with top clearance
     const layouts = {
-      1: [{ x: 50, y: 1 }],
-      2: [{ x: 20, y: 14 }, { x: 80, y: 14 }],
-      3: [{ x: 6, y: 48 }, { x: 50, y: 1 }, { x: 94, y: 48 }],
-      4: [{ x: 6, y: 52 }, { x: 28, y: 5 }, { x: 72, y: 5 }, { x: 94, y: 52 }],
-      5: [{ x: 6, y: 54 }, { x: 18, y: 12 }, { x: 50, y: 1 }, { x: 82, y: 12 }, { x: 94, y: 54 }],
+      1: [{ x: 50, y: -3 }],
+      2: [{ x: 20, y: 10 }, { x: 80, y: 10 }],
+      3: [{ x: 5, y: 48 }, { x: 50, y: -3 }, { x: 95, y: 48 }],
+      4: [{ x: 5, y: 52 }, { x: 28, y: 3 }, { x: 72, y: 3 }, { x: 95, y: 52 }],
+      5: [{ x: 5, y: 54 }, { x: 18, y: 10 }, { x: 50, y: -3 }, { x: 82, y: 10 }, { x: 95, y: 54 }],
     };
     return layouts[totalOpponents] || layouts[3];
   }
