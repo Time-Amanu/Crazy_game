@@ -70,12 +70,9 @@
 
     // Setup
     presetBtns: $('preset-buttons'),
-    pcDisplay: $('player-count-display'),
     pcPills: $('player-count-pills'),
-    btnPcMinus: $('btn-pc-minus'),
-    btnPcPlus: $('btn-pc-plus'),
+    lobbyBustHint: $('lobby-bust-hint'),
     hsDisplay: $('hand-size-display'),
-    hsAutoBadge: $('hand-size-auto-badge'),
     btnHsMinus: $('btn-hs-minus'),
     btnHsPlus: $('btn-hs-plus'),
     btnHsAuto: $('btn-hs-auto'),
@@ -100,6 +97,7 @@
     // Table
     opponentsLayer: $('opponents-layer'),
     penaltyBanner: $('penalty-banner'),
+    bustWarningBanner: $('bust-warning-banner'),
     drawPileBtn: $('draw-pile-btn'),
     drawCount: $('draw-count'),
     suitPill: $('suit-pill'),
@@ -255,6 +253,7 @@
 
   function getBustGlowClass(cardCount) {
     const limit = Rules.getBustLimit(gameState.players.length);
+    if (!limit) return '';
     if (cardCount >= limit - 1) return 'is-bust-danger';
     if (cardCount >= limit - 2) return 'is-bust-warn';
     return '';
@@ -377,12 +376,15 @@
   // ---------- SETUP SCREEN UI ----------
 
   function renderSetupScreen() {
-    el.pcDisplay.textContent = setupState.playerCount;
     el.pcPills.querySelectorAll('.pill-btn').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.count) === setupState.playerCount);
     });
+    const limit = Rules.getBustLimit(setupState.playerCount);
+    el.lobbyBustHint.textContent = limit
+      ? `Bust limit: ${limit} cards · Start: ${setupState.handSize} each`
+      : `No bust limit (1v1) · Start: ${setupState.handSize} each`;
+
     el.hsDisplay.textContent = setupState.handSize;
-    el.hsAutoBadge.classList.toggle('hidden', !setupState.handSizeAuto);
     el.presetBtns.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.preset === setupState.preset));
     el.dirBtns.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === setupState.direction));
 
@@ -391,13 +393,14 @@
     });
     el.ccToggleHint.textContent = setupState.callCrazyEnabled
       ? 'ON — Last Card callout & Call Crazy! active.'
-      : 'OFF — Automatic enforcement, fast friction-free turns.';
+      : 'OFF — Automatic rules, fast turns.';
     el.modeSubGroup.classList.toggle('hidden', !setupState.callCrazyEnabled);
     el.modeBtns.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === setupState.ruleMode));
     el.modeHint.textContent = setupState.ruleMode === 'honor'
       ? 'Honor: Any illegal move, skipped turn, or missed Last Card can be called out.'
-      : 'Strict: Legal cards highlighted; only missed Last Card callouts can be challenged.';
+      : 'Strict: Only missed Last Card callouts can be challenged.';
 
+    const DIFF_CYCLE = ['easy', 'normal', 'smart'];
     el.seatList.innerHTML = '';
     setupState.seats.forEach((seat, idx) => {
       const row = document.createElement('div');
@@ -415,18 +418,33 @@
       nameInput.maxLength = 16;
       nameInput.addEventListener('input', () => { seat.name = nameInput.value.trim() || `Player ${idx + 1}`; });
 
-      const roleSelect = document.createElement('select');
-      roleSelect.className = 'seat-select';
-      roleSelect.innerHTML = `<option value="human" ${seat.isHuman ? 'selected' : ''}>Human</option><option value="ai" ${!seat.isHuman ? 'selected' : ''}>AI Bot</option>`;
-      roleSelect.addEventListener('change', () => { seat.isHuman = roleSelect.value === 'human'; renderSetupScreen(); });
+      const roleToggle = document.createElement('div');
+      roleToggle.className = 'seat-pill-toggle';
+      const hBtn = document.createElement('button');
+      hBtn.type = 'button';
+      hBtn.className = `seat-pill-btn ${seat.isHuman ? 'active' : ''}`;
+      hBtn.textContent = 'Human';
+      hBtn.addEventListener('click', () => { seat.isHuman = true; renderSetupScreen(); });
+      const bBtn = document.createElement('button');
+      bBtn.type = 'button';
+      bBtn.className = `seat-pill-btn ${!seat.isHuman ? 'active' : ''}`;
+      bBtn.textContent = 'Bot';
+      bBtn.addEventListener('click', () => { seat.isHuman = false; renderSetupScreen(); });
+      roleToggle.append(hBtn, bBtn);
 
-      const diffSelect = document.createElement('select');
-      diffSelect.className = 'seat-select';
-      diffSelect.style.visibility = seat.isHuman ? 'hidden' : 'visible';
-      diffSelect.innerHTML = `<option value="easy" ${seat.difficulty === 'easy' ? 'selected' : ''}>Easy</option><option value="normal" ${seat.difficulty === 'normal' ? 'selected' : ''}>Normal</option><option value="smart" ${seat.difficulty === 'smart' ? 'selected' : ''}>Smart</option>`;
-      diffSelect.addEventListener('change', () => { seat.difficulty = diffSelect.value; });
+      const diffBtn = document.createElement('button');
+      diffBtn.type = 'button';
+      diffBtn.className = 'seat-diff-btn';
+      diffBtn.textContent = seat.difficulty;
+      diffBtn.title = 'Click to change bot difficulty';
+      diffBtn.style.visibility = seat.isHuman ? 'hidden' : 'visible';
+      diffBtn.addEventListener('click', () => {
+        const nextIdx = (DIFF_CYCLE.indexOf(seat.difficulty) + 1) % DIFF_CYCLE.length;
+        seat.difficulty = DIFF_CYCLE[nextIdx];
+        renderSetupScreen();
+      });
 
-      row.append(dot, nameInput, roleSelect, diffSelect);
+      row.append(dot, nameInput, roleToggle, diffBtn);
       el.seatList.appendChild(row);
     });
   }
@@ -545,8 +563,8 @@
     opps.forEach((pIdx, slotIdx) => {
       const p = gameState.players[pIdx];
       const pos = coords[slotIdx];
-      const isActive = pIdx === gameState.currentPlayerIndex && gameState.phase !== 'round_over';
-      const bustCls = getBustGlowClass(p.hand.length);
+      const isActive = pIdx === gameState.currentPlayerIndex && gameState.phase !== 'round_over' && !p.eliminated;
+      const bustCls = p.eliminated ? 'is-eliminated' : getBustGlowClass(p.hand.length);
 
       const seat = document.createElement('div');
       seat.className = `opp-seat ${isActive ? 'is-active' : ''} ${bustCls}`;
@@ -556,13 +574,13 @@
 
       const fan = document.createElement('div');
       fan.className = 'opp-fan';
-      const showCount = Math.min(p.hand.length, 7);
+      const showCount = p.eliminated ? 0 : Math.min(p.hand.length, 7);
       for (let i = 0; i < showCount; i++) {
         const mb = document.createElement('div');
         mb.className = 'mini-back';
         fan.appendChild(mb);
       }
-      if (p.hand.length > 7) {
+      if (!p.eliminated && p.hand.length > 7) {
         const more = document.createElement('span');
         more.className = 'mini-more';
         more.textContent = `+${p.hand.length - 7}`;
@@ -579,11 +597,13 @@
 
       const info = document.createElement('div');
       info.className = 'opp-info';
-      info.innerHTML = `<span class="opp-name">${p.name}</span><span class="opp-wins">🏆 ${p.roundsWon}</span>`;
+      info.innerHTML = p.eliminated
+        ? `<span class="opp-name">${p.name}</span><span class="opp-wins" style="color:#fca5a5;">BUSTED #${p.bustRank}</span>`
+        : `<span class="opp-name">${p.name}</span><span class="opp-wins">🏆 ${p.roundsWon}</span>`;
 
       const count = document.createElement('span');
       count.className = 'count-badge';
-      count.textContent = p.hand.length;
+      count.textContent = p.eliminated ? 'OUT' : p.hand.length;
 
       badge.append(avatar, info, count);
       seat.append(fan, badge);
@@ -619,6 +639,21 @@
         : 'INCOMING · Counter any 2';
     } else {
       el.penaltyBanner.classList.add('hidden');
+    }
+
+    // Bust Grace Period Warning Banner
+    const limit = Rules.getBustLimit(gameState.players.length);
+    const activeP = gameState.players[gameState.currentPlayerIndex];
+    const showBustBanner =
+      !!limit &&
+      gameState.phase === 'playing' &&
+      activeP &&
+      !activeP.eliminated &&
+      activeP.hand.length >= limit;
+    el.bustWarningBanner.classList.toggle('hidden', !showBustBanner);
+    if (showBustBanner) {
+      const who = gameState.currentPlayerIndex === viewerIndex ? 'BUST WARNING' : `BUST WARNING (${activeP.name})`;
+      el.bustWarningBanner.textContent = `⚠ ${who} — Drop below ${limit} cards this turn or lose!`;
     }
 
     // 3. Active Suit & Direction Indicator
@@ -980,9 +1015,21 @@
     renderAll();
 
     if (res.won && gameState.phase === 'round_over') {
+      if (res.busted) {
+        triggerReshuffleFX();
+        flashBanner(`BUSTED! #${res.bustRank}`, 'danger');
+      }
       SFX.win();
       showRoundOverModal();
       return;
+    }
+
+    if (res.busted) {
+      SFX.crazyBust();
+      shakeTable();
+      triggerReshuffleFX();
+      flashBanner(`BUSTED! #${res.bustRank}`, 'danger');
+      setFlashTag(actorIdx, `BUSTED #${res.bustRank}`, 'tag-skip');
     }
 
     if (res.pendingWin && gameState.pendingWinIndex !== null) {
@@ -1257,12 +1304,21 @@
       const res = Rules.acceptPenalty(gameState, viewerIndex);
       if (!res.ok) return;
       SFX.attack(); shakeTable();
-      for (let i = 0; i < Math.min(res.amount, 5); i++) animateFlyCard(null, el.drawPileBtn, el.playerHand, i * 50);
+      // Staggered ~80ms flying card draw animation per card!
+      for (let i = 0; i < Math.min(res.amount, 10); i++) {
+        animateFlyCard(null, el.drawPileBtn, el.playerHand, i * 80);
+      }
       if (res.reshuffled) triggerReshuffleFX();
-      flashBanner(`DREW +${res.amount}`, 'danger');
+      if (res.bustWarning) {
+        flashBanner(`BUST WARNING!`, 'danger');
+        showToast('BUST WARNING — Drop below the limit this turn or lose!', 'error');
+      } else {
+        flashBanner(`DREW +${res.amount} — PLAY TURN`, '');
+        showToast(`Drew ${res.amount} penalty cards — stack cleared, now take your normal turn!`, 'warn');
+      }
       captionText = gameState.log[0]?.text || '';
       renderAll();
-      onTurnEntered();
+      // Do NOT advance turn — player now takes a normal turn!
       return;
     }
 
@@ -1271,7 +1327,21 @@
     SFX.drawCard();
     animateFlyCard(null, el.drawPileBtn, el.playerHand, 0);
     if (res.reshuffled) triggerReshuffleFX();
-    if (res.card && res.playable) showToast(`Drew ${Rules.formatCard(res.card)} — playable!`, 'success');
+    if (res.won && gameState.phase === 'round_over') {
+      triggerReshuffleFX();
+      SFX.win();
+      renderAll();
+      showRoundOverModal();
+      return;
+    }
+    if (res.busted) {
+      SFX.crazyBust(); shakeTable(); triggerReshuffleFX();
+      flashBanner(`BUSTED! #${res.bustRank}`, 'danger');
+    } else if (res.bustWarning) {
+      showToast('BUST WARNING — Drop below the limit this turn or lose!', 'error');
+    } else if (res.card && res.playable) {
+      showToast(`Drew ${Rules.formatCard(res.card)} — playable!`, 'success');
+    }
     captionText = gameState.log[0]?.text || '';
     renderAll();
     if (res.autoEnded) onTurnEntered();
@@ -1283,6 +1353,17 @@
     if (!res.ok) { SFX.illegalShake(); showToast(res.error, 'error'); return; }
     clearTimers();
     captionText = gameState.log[0]?.text || '';
+    if (res.won && gameState.phase === 'round_over') {
+      if (res.busted) triggerReshuffleFX();
+      SFX.win();
+      renderAll();
+      showRoundOverModal();
+      return;
+    }
+    if (res.busted) {
+      SFX.crazyBust(); shakeTable(); triggerReshuffleFX();
+      flashBanner(`BUSTED! #${res.bustRank}`, 'danger');
+    }
     renderAll();
     if (res.wasIllegal && gameState.callCrazyEnabled) scheduleAICrazyCheck(viewerIndex, false);
     onTurnEntered();
@@ -1309,8 +1390,8 @@
       SFX.crazyBust(); shakeTable();
       flashBanner(`BUSTED! +${res.penaltyCount}`, 'danger');
       setFlashTag(res.offenderIndex, `+${res.penaltyCount} BUSTED`, 'tag-skip');
-      for (let i = 0; i < Math.min(res.penaltyCount, 5); i++) {
-        animateFlyCard(null, el.drawPileBtn, getSeatAnchorEl(res.offenderIndex), i * 50);
+      for (let i = 0; i < Math.min(res.penaltyCount, 10); i++) {
+        animateFlyCard(null, el.drawPileBtn, getSeatAnchorEl(res.offenderIndex), i * 80);
       }
       if (res.reshuffled) triggerReshuffleFX();
       showToast(`${res.callerName} called Crazy! ${res.offenderName} drew ${res.penaltyCount} cards (${res.reason}).`, 'error');
@@ -1340,11 +1421,14 @@
     const curPlayer = gameState.players[curIdx];
 
     if (curPlayer.isHuman) {
+      Rules.checkAndTriggerBustWarning(gameState, curIdx);
       if (isMultiHuman() && curIdx !== viewerIndex) { showPassCurtain(curIdx); return; }
       viewerIndex = curIdx;
       renderAll();
       return;
     }
+
+    Rules.checkAndTriggerBustWarning(gameState, curIdx);
 
     const challengeable =
       gameState.callCrazyEnabled &&
@@ -1392,13 +1476,16 @@
       const res = Rules.acceptPenalty(gameState, aiIdx);
       if (res.ok) {
         SFX.attack(); shakeTable();
-        setFlashTag(aiIdx, `+${res.amount}`, 'tag-skip');
-        for (let i = 0; i < Math.min(res.amount, 4); i++) animateFlyCard(null, el.drawPileBtn, seatEl, i * 45);
+        setFlashTag(aiIdx, `DREW +${res.amount}`, 'tag-skip');
+        for (let i = 0; i < Math.min(res.amount, 10); i++) {
+          animateFlyCard(null, el.drawPileBtn, seatEl, i * 80);
+        }
         if (res.reshuffled) triggerReshuffleFX();
         captionText = gameState.log[0]?.text || '';
       }
       renderAll();
-      onTurnEntered();
+      // Turn does NOT end! Pause briefly for flying cards, then AI takes its normal turn
+      aiTimer = setTimeout(() => runAITurn(aiIdx), speedMs(Math.min(900, 320 + (res.amount || 2) * 75)));
       return;
     }
 
@@ -1409,6 +1496,15 @@
         animateFlyCard(null, el.drawPileBtn, seatEl, 0);
         setFlashTag(aiIdx, 'DREW', 'tag-draw');
         if (res.reshuffled) triggerReshuffleFX();
+        if (res.won && gameState.phase === 'round_over') {
+          if (res.busted) triggerReshuffleFX();
+          SFX.win(); renderAll(); showRoundOverModal(); return;
+        }
+        if (res.busted) {
+          SFX.crazyBust(); shakeTable(); triggerReshuffleFX();
+          setFlashTag(aiIdx, `BUSTED #${res.bustRank}`, 'tag-skip');
+          flashBanner(`${aiPlayer.name} BUSTED! #${res.bustRank}`, 'danger');
+        }
         captionText = gameState.log[0]?.text || '';
         renderAll();
         if (!res.autoEnded && res.playable) {
@@ -1421,8 +1517,17 @@
     }
 
     if (decision.type === 'end_turn') {
-      Rules.endTurn(gameState, aiIdx);
+      const res = Rules.endTurn(gameState, aiIdx);
       captionText = gameState.log[0]?.text || '';
+      if (res.won && gameState.phase === 'round_over') {
+        if (res.busted) triggerReshuffleFX();
+        SFX.win(); renderAll(); showRoundOverModal(); return;
+      }
+      if (res.busted) {
+        SFX.crazyBust(); shakeTable(); triggerReshuffleFX();
+        setFlashTag(aiIdx, `BUSTED #${res.bustRank}`, 'tag-skip');
+        flashBanner(`${aiPlayer.name} BUSTED! #${res.bustRank}`, 'danger');
+      }
       renderAll();
       onTurnEntered();
       return;
@@ -1484,11 +1589,18 @@
     el.roScoreboard.innerHTML = '';
     gameState.players
       .slice()
-      .sort((a, b) => a.hand.length - b.hand.length || b.roundsWon - a.roundsWon)
+      .sort((a, b) => {
+        if (a.id === winner.id) return -1;
+        if (b.id === winner.id) return 1;
+        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+        if (a.eliminated && b.eliminated) return (a.bustRank || 99) - (b.bustRank || 99);
+        return a.hand.length - b.hand.length || b.roundsWon - a.roundsWon;
+      })
       .forEach((p) => {
         const row = document.createElement('div');
-        row.className = `score-row ${p.id === winner.id ? 'winner' : ''}`;
-        row.innerHTML = `<span>${p.id === winner.id ? '🏆 ' : ''}${p.name}</span><span>${p.hand.length} left · <strong>${p.roundsWon}W</strong></span>`;
+        row.className = `score-row ${p.id === winner.id ? 'winner' : ''} ${p.eliminated ? 'busted' : ''}`;
+        const statusTxt = p.eliminated ? `BUSTED #${p.bustRank}` : `${p.hand.length} left`;
+        row.innerHTML = `<span>${p.id === winner.id ? '🏆 ' : ''}${p.name}</span><span>${statusTxt} · <strong>${p.roundsWon}W</strong></span>`;
         el.roScoreboard.appendChild(row);
       });
     el.roNextNote.textContent = `Next Round: ${winner.name} gets +1 extra card (${gameState.handSize + 1} total) and opens with any card except a Joker.`;
@@ -1531,8 +1643,6 @@
       const btn = e.target.closest('.pill-btn');
       if (btn) setPlayerCount(Number(btn.dataset.count));
     });
-    el.btnPcMinus.addEventListener('click', () => setPlayerCount(setupState.playerCount - 1));
-    el.btnPcPlus.addEventListener('click', () => setPlayerCount(setupState.playerCount + 1));
     el.btnHsMinus.addEventListener('click', () => {
       setupState.handSizeAuto = false;
       setupState.handSize = Math.max(2, setupState.handSize - 1);
