@@ -9,12 +9,20 @@
   const AVATAR_COLORS = ['#e11d48', '#2563eb', '#d97706', '#7c3aed', '#0891b2', '#059669'];
   const DEFAULT_BOT_NAMES = ['Nova', 'Atlas', 'Milo', 'Zara', 'Kai', 'Echo'];
 
+  // Single easy-to-edit game title constant
+  const GAME_TITLE = 'CRAZY';
+
   // ---------- Turn Timer Constants (Easy to tune during playtesting) ----------
   const TURN_CONFIG = {
     NORMAL_TURN_SECONDS: 15,
     POST_DRAW_SECONDS: 10,
     NO_PLAY_AUTOSKIP_SECONDS: 2,
   };
+
+  function getPostDrawSeconds(normalSeconds) {
+    if (normalSeconds >= 20) return 15;
+    return 10;
+  }
 
   // ---------- Setup Configuration State ----------
   const setupState = {
@@ -23,6 +31,8 @@
     handSize: Rules.getDefaultHandSize(4),
     handSizeAuto: true,
     direction: 'cw',
+    turnTimerSeconds: 15,
+    uiScale: 'normal',
     callCrazyEnabled: false,
     ruleMode: 'strict',
     seats: [],
@@ -76,6 +86,14 @@
   const $ = (id) => document.getElementById(id);
 
   const el = {
+    appRoot: $('app'),
+    titleScreen: $('title-screen'),
+    titleHeading: $('title-heading'),
+    setupHeading: $('setup-heading'),
+    btnQuickPlay: $('btn-quick-play'),
+    btnCustomMatch: $('btn-custom-match'),
+    btnTitleRules: $('btn-title-rules'),
+    btnSetupBack: $('btn-setup-back'),
     setupScreen: $('setup-screen'),
     gameScreen: $('game-screen'),
     eventBanner: $('event-banner'),
@@ -86,10 +104,7 @@
 
     // Setup
     presetBtns: $('preset-buttons'),
-    pcDisplay: $('player-count-display'),
     pcPills: $('player-count-pills'),
-    btnPcMinus: $('btn-pc-minus'),
-    btnPcPlus: $('btn-pc-plus'),
     lobbyBustHint: $('lobby-bust-hint'),
     hsDisplay: $('hand-size-display'),
     hsAutoBadge: $('hand-size-auto-badge'),
@@ -97,6 +112,7 @@
     btnHsPlus: $('btn-hs-plus'),
     btnHsAuto: $('btn-hs-auto'),
     dirBtns: $('direction-buttons'),
+    timerBtns: $('timer-buttons'),
     ccToggleBtns: $('cc-toggle-buttons'),
     ccToggleHint: $('cc-toggle-hint'),
     modeSubGroup: $('mode-sub-group'),
@@ -145,6 +161,8 @@
     // Settings & Log drawers
     settingsDrawer: $('settings-drawer'),
     btnSettingsClose: $('btn-settings-close'),
+    drawerScaleToggle: $('drawer-scale-toggle'),
+    drawerTimerToggle: $('drawer-timer-toggle'),
     drawerCcToggle: $('drawer-cc-toggle'),
     drawerModeWrap: $('drawer-mode-wrap'),
     drawerModeToggle: $('drawer-mode-toggle'),
@@ -152,6 +170,7 @@
     btnOpenRules: $('btn-open-rules'),
     btnOpenLog: $('btn-open-log'),
     btnNewSetup: $('btn-new-setup'),
+    btnBackMenu: $('btn-back-menu'),
     logDrawer: $('log-drawer'),
     logList: $('log-list'),
     btnLogClose: $('btn-log-close'),
@@ -236,9 +255,9 @@
     turnTimer.paused = false;
     if (turnTimer.rafId) { cancelAnimationFrame(turnTimer.rafId); turnTimer.rafId = null; }
     el.humanTimerBar.style.transform = 'scaleX(0)';
-    el.humanTimerBar.classList.remove('is-amber', 'is-paused');
+    el.humanTimerBar.classList.remove('is-amber', 'is-red', 'is-paused');
     el.humanTimerText.classList.add('hidden');
-    el.humanTimerText.classList.remove('is-amber');
+    el.humanTimerText.classList.remove('is-amber', 'is-red');
     el.noPlayPill.classList.add('hidden');
   }
 
@@ -257,6 +276,11 @@
 
   function startTurnTimer(seconds, kind) {
     stopTurnTimer();
+    if (!seconds || seconds <= 0) {
+      // Timer OFF (still allow Strict Mode no-play auto-skip of 2s if kind === 'no_play')
+      if (kind !== 'no_play') return;
+      seconds = TURN_CONFIG.NO_PLAY_AUTOSKIP_SECONDS;
+    }
     turnTimer.active = true;
     turnTimer.kind = kind;
     turnTimer.totalMs = seconds * 1000;
@@ -280,13 +304,16 @@
 
       const ratio = turnTimer.totalMs > 0 ? turnTimer.remainingMs / turnTimer.totalMs : 0;
       const secsLeft = Math.ceil(turnTimer.remainingMs / 1000);
-      const isAmber = turnTimer.remainingMs <= 3000;
+      const isRed = turnTimer.remainingMs <= 3000;
+      const isAmber = !isRed && turnTimer.remainingMs <= 5000;
 
       el.humanTimerBar.style.transform = `scaleX(${ratio})`;
       el.humanTimerBar.classList.toggle('is-amber', isAmber);
+      el.humanTimerBar.classList.toggle('is-red', isRed);
       el.humanTimerBar.classList.toggle('is-paused', turnTimer.paused);
       el.humanTimerText.textContent = `${secsLeft}s`;
       el.humanTimerText.classList.toggle('is-amber', isAmber);
+      el.humanTimerText.classList.toggle('is-red', isRed);
 
       if (turnTimer.remainingMs <= 0) {
         const expiredKind = turnTimer.kind;
@@ -500,15 +527,68 @@
 
   // ---------- SETUP SCREEN UI ----------
 
+  function applyUiScale(scale) {
+    setupState.uiScale = scale;
+    el.appRoot.classList.remove('scale-compact', 'scale-large');
+    if (scale === 'compact') el.appRoot.classList.add('scale-compact');
+    if (scale === 'large') el.appRoot.classList.add('scale-large');
+    el.drawerScaleToggle.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.scale === scale);
+    });
+    if (gameState) renderPlayerDock();
+  }
+
+  function applyTurnTimerSetting(secs) {
+    setupState.turnTimerSeconds = secs;
+    TURN_CONFIG.NORMAL_TURN_SECONDS = secs;
+    TURN_CONFIG.POST_DRAW_SECONDS = secs > 0 ? getPostDrawSeconds(secs) : 0;
+    el.timerBtns.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.timer) === secs);
+    });
+    el.drawerTimerToggle.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.timer) === secs);
+    });
+  }
+
+  function showTitleScreen() {
+    clearTimers();
+    closeDiscardPopover();
+    el.settingsDrawer.classList.add('hidden');
+    el.logDrawer.classList.add('hidden');
+    el.scoreboardPopover.classList.add('hidden');
+    el.suitModal.classList.add('hidden');
+    el.sweepModal.classList.add('hidden');
+    el.roundOverModal.classList.add('hidden');
+    el.passCurtain.classList.add('hidden');
+    el.gameScreen.classList.add('hidden');
+    el.setupScreen.classList.add('hidden');
+    el.titleScreen.classList.remove('hidden');
+  }
+
+  function launchQuickPlay1v1() {
+    setupState.preset = 'solo';
+    setupState.playerCount = 2;
+    setupState.handSize = Rules.getDefaultHandSize(2);
+    setupState.handSizeAuto = true;
+    setupState.direction = 'cw';
+    setupState.callCrazyEnabled = false;
+    setupState.ruleMode = 'strict';
+    syncSeatsToCount(2, 'solo');
+    applyTurnTimerSetting(15);
+    startMatch();
+  }
+
   function renderSetupScreen() {
-    el.pcDisplay.textContent = setupState.playerCount;
     el.pcPills.querySelectorAll('.pill-btn').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.count) === setupState.playerCount);
     });
+    el.timerBtns.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.timer) === setupState.turnTimerSeconds);
+    });
     const limit = Rules.getBustLimit(setupState.playerCount);
     el.lobbyBustHint.textContent = limit
-      ? `Bust limit: ${limit} cards · Start: ${setupState.handSize} each`
-      : `No bust limit (1v1) · Start: ${setupState.handSize} each`;
+      ? `Bust limit: ${limit} · Start: ${setupState.handSize}`
+      : `No bust limit (1v1) · Start: ${setupState.handSize}`;
 
     el.hsDisplay.textContent = setupState.handSize;
     el.hsAutoBadge.classList.toggle('hidden', !setupState.handSizeAuto);
@@ -605,6 +685,7 @@
     const firstHuman = gameState.players.findIndex((p) => p.isHuman);
     viewerIndex = firstHuman >= 0 ? firstHuman : 0;
     captionText = gameState.log[0]?.text || 'Match started!';
+    el.titleScreen.classList.add('hidden');
     el.setupScreen.classList.add('hidden');
     el.gameScreen.classList.remove('hidden');
     el.roundOverModal.classList.add('hidden');
@@ -657,6 +738,12 @@
     if (!gameState) return;
     el.drawerCcToggle.querySelectorAll('.seg-btn').forEach((b) => {
       b.classList.toggle('active', (b.dataset.cc === 'on') === gameState.callCrazyEnabled);
+    });
+    el.drawerTimerToggle.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.timer) === setupState.turnTimerSeconds);
+    });
+    el.drawerScaleToggle.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.scale === setupState.uiScale);
     });
     el.drawerModeWrap.classList.toggle('hidden', !gameState.callCrazyEnabled);
     el.drawerModeToggle.querySelectorAll('.seg-btn').forEach((b) => {
@@ -748,6 +835,9 @@
 
   let prevRenderedSuit = null;
   function renderCenter() {
+    const oval = el.tableStage.querySelector('.table-oval');
+    if (oval) oval.classList.toggle('is-1v1', gameState.players.length === 2);
+
     el.drawCount.textContent = `${gameState.drawPile.length} left`;
     const isHumanTurn =
       gameState.players[viewerIndex]?.isHuman &&
@@ -925,7 +1015,7 @@
 
     const count = sorted.length;
     const dockW = Math.max(260, window.innerWidth - (window.innerWidth <= 820 ? 48 : 220));
-    const cardW = window.innerWidth <= 820 ? 66 : 82;
+    const cardW = window.innerWidth <= 820 ? 60 : setupState.uiScale === 'compact' ? 62 : setupState.uiScale === 'large' ? 82 : 72;
     let overlap = -20;
     if (count > 1) {
       if (count * cardW > dockW) {
@@ -1787,6 +1877,16 @@
   // ---------- Event Binding ----------
 
   function bindEvents() {
+    // Title screen controls
+    el.btnQuickPlay.addEventListener('click', launchQuickPlay1v1);
+    el.btnCustomMatch.addEventListener('click', () => {
+      el.titleScreen.classList.add('hidden');
+      el.setupScreen.classList.remove('hidden');
+      renderSetupScreen();
+    });
+    el.btnTitleRules.addEventListener('click', () => el.rulesModal.classList.remove('hidden'));
+    el.btnSetupBack.addEventListener('click', showTitleScreen);
+
     // Setup screen
     el.presetBtns.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
@@ -1799,8 +1899,10 @@
       const btn = e.target.closest('.pill-btn');
       if (btn) setPlayerCount(Number(btn.dataset.count));
     });
-    el.btnPcMinus.addEventListener('click', () => setPlayerCount(setupState.playerCount - 1));
-    el.btnPcPlus.addEventListener('click', () => setPlayerCount(setupState.playerCount + 1));
+    el.timerBtns.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (btn) applyTurnTimerSetting(Number(btn.dataset.timer));
+    });
     el.btnHsMinus.addEventListener('click', () => {
       setupState.handSizeAuto = false;
       setupState.handSize = Math.max(2, setupState.handSize - 1);
@@ -1850,6 +1952,14 @@
     el.btnSound.addEventListener('click', () => { SFX.toggleMute(); renderHUD(); });
 
     // Settings drawer live toggles
+    el.drawerScaleToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (btn) applyUiScale(btn.dataset.scale);
+    });
+    el.drawerTimerToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (btn) applyTurnTimerSetting(Number(btn.dataset.timer));
+    });
     el.drawerCcToggle.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn || !gameState) return;
@@ -1889,6 +1999,7 @@
       el.setupScreen.classList.remove('hidden');
       renderSetupScreen();
     });
+    el.btnBackMenu.addEventListener('click', showTitleScreen);
 
     // Discard pile click-to-inspect popover
     el.discardZone.addEventListener('click', (e) => {
@@ -1977,6 +2088,13 @@
 
     window.addEventListener('resize', () => { if (gameState) renderPlayerDock(); });
   }
+
+  // Apply single GAME_TITLE constant across title/setup/document
+  document.title = `${GAME_TITLE} — 54-Card Poker-Table Edition`;
+  if (el.titleHeading) el.titleHeading.textContent = GAME_TITLE;
+  if (el.setupHeading) el.setupHeading.textContent = GAME_TITLE;
+  applyUiScale(setupState.uiScale);
+  applyTurnTimerSetting(setupState.turnTimerSeconds);
 
   renderSetupScreen();
   bindEvents();
