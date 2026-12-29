@@ -9,6 +9,13 @@
   const AVATAR_COLORS = ['#e11d48', '#2563eb', '#d97706', '#7c3aed', '#0891b2', '#059669'];
   const DEFAULT_BOT_NAMES = ['Nova', 'Atlas', 'Milo', 'Zara', 'Kai', 'Echo'];
 
+  // ---------- Turn Timer Constants (Easy to tune during playtesting) ----------
+  const TURN_CONFIG = {
+    NORMAL_TURN_SECONDS: 15,
+    POST_DRAW_SECONDS: 10,
+    NO_PLAY_AUTOSKIP_SECONDS: 2,
+  };
+
   // ---------- Setup Configuration State ----------
   const setupState = {
     preset: 'solo',
@@ -51,6 +58,15 @@
   let crazyAiCheckTimer = null;
   let pendingWinTimer = null;
   let crazyBarRaf = null;
+  let turnTimer = {
+    active: false,
+    kind: 'normal', // 'normal' | 'post_draw' | 'no_play'
+    totalMs: 0,
+    remainingMs: 0,
+    lastTick: 0,
+    paused: false,
+    rafId: null,
+  };
   let flashTags = {};
   let captionText = '';
   let sweepModalState = null;
@@ -147,6 +163,9 @@
     humanWins: $('human-wins'),
     humanCardCount: $('human-card-count'),
     humanTurnStatus: $('human-turn-status'),
+    noPlayPill: $('no-play-pill'),
+    humanTimerText: $('human-timer-text'),
+    humanTimerBar: $('human-timer-bar'),
     btnSortSuit: $('btn-sort-suit'),
     btnSortRank: $('btn-sort-rank'),
     playerHand: $('player-hand'),
@@ -209,6 +228,108 @@
     clearTimeout(pendingWinTimer); pendingWinTimer = null;
     if (crazyBarRaf) { cancelAnimationFrame(crazyBarRaf); crazyBarRaf = null; }
     el.crazyTimerBar.style.transform = 'scaleX(0)';
+    stopTurnTimer();
+  }
+
+  function stopTurnTimer() {
+    turnTimer.active = false;
+    turnTimer.paused = false;
+    if (turnTimer.rafId) { cancelAnimationFrame(turnTimer.rafId); turnTimer.rafId = null; }
+    el.humanTimerBar.style.transform = 'scaleX(0)';
+    el.humanTimerBar.classList.remove('is-amber', 'is-paused');
+    el.humanTimerText.classList.add('hidden');
+    el.humanTimerText.classList.remove('is-amber');
+    el.noPlayPill.classList.add('hidden');
+  }
+
+  function pauseTurnTimer() {
+    if (!turnTimer.active) return;
+    turnTimer.paused = true;
+    el.humanTimerBar.classList.add('is-paused');
+  }
+
+  function resumeTurnTimer() {
+    if (!turnTimer.active) return;
+    turnTimer.paused = false;
+    turnTimer.lastTick = performance.now();
+    el.humanTimerBar.classList.remove('is-paused');
+  }
+
+  function startTurnTimer(seconds, kind) {
+    stopTurnTimer();
+    turnTimer.active = true;
+    turnTimer.kind = kind;
+    turnTimer.totalMs = seconds * 1000;
+    turnTimer.remainingMs = seconds * 1000;
+    turnTimer.lastTick = performance.now();
+    turnTimer.paused = !el.sweepModal.classList.contains('hidden') || !el.suitModal.classList.contains('hidden');
+
+    el.humanTimerText.classList.remove('hidden');
+    el.noPlayPill.classList.toggle('hidden', kind !== 'no_play');
+
+    function tick(now) {
+      if (!turnTimer.active || !gameState || gameState.phase !== 'playing') {
+        stopTurnTimer();
+        return;
+      }
+      if (!turnTimer.paused) {
+        const dt = now - turnTimer.lastTick;
+        turnTimer.remainingMs = Math.max(0, turnTimer.remainingMs - dt);
+      }
+      turnTimer.lastTick = now;
+
+      const ratio = turnTimer.totalMs > 0 ? turnTimer.remainingMs / turnTimer.totalMs : 0;
+      const secsLeft = Math.ceil(turnTimer.remainingMs / 1000);
+      const isAmber = turnTimer.remainingMs <= 3000;
+
+      el.humanTimerBar.style.transform = `scaleX(${ratio})`;
+      el.humanTimerBar.classList.toggle('is-amber', isAmber);
+      el.humanTimerBar.classList.toggle('is-paused', turnTimer.paused);
+      el.humanTimerText.textContent = `${secsLeft}s`;
+      el.humanTimerText.classList.toggle('is-amber', isAmber);
+
+      if (turnTimer.remainingMs <= 0) {
+        const expiredKind = turnTimer.kind;
+        stopTurnTimer();
+        onTurnTimerExpired(expiredKind);
+        return;
+      }
+      turnTimer.rafId = requestAnimationFrame(tick);
+    }
+    turnTimer.rafId = requestAnimationFrame(tick);
+  }
+
+  function onTurnTimerExpired(kind) {
+    if (!gameState || gameState.phase !== 'playing' || gameState.currentPlayerIndex !== viewerIndex) return;
+    if (kind === 'post_draw' || kind === 'no_play') {
+      handleEndTurn();
+      return;
+    }
+    // Normal turn timeout: auto-draw 1 card (or penalty stack) and immediately end turn
+    const res = Rules.forceTimeoutDrawAndEnd(gameState, viewerIndex);
+    if (!res.ok) return;
+    SFX.drawCard();
+    for (let i = 0; i < Math.min(res.drawnCount, 6); i++) {
+      animateFlyCard(null, el.drawPileBtn, el.playerHand, i * 80);
+    }
+    if (res.reshuffled) triggerReshuffleFX();
+    showToast(`Time expired — drew ${res.drawnCount} card${res.drawnCount === 1 ? '' : 's'} & turn ended.`, 'warn');
+    captionText = gameState.log[0]?.text || '';
+    if (res.won && gameState.phase === 'round_over') {
+      if (res.busted) triggerReshuffleFX();
+      SFX.win();
+      renderAll();
+      showRoundOverModal();
+      return;
+    }
+    if (res.busted) {
+      SFX.crazyBust();
+      shakeTable();
+      triggerReshuffleFX();
+      flashBanner(`BUSTED! #${res.bustRank}`, 'danger');
+    }
+    renderAll();
+    onTurnEntered();
   }
 
   function speedMs(ms) {
@@ -756,10 +877,11 @@
       el.btnDrawAction.disabled = !isMyTurn || gameState.hasDrawnThisTurn;
     }
 
-    // End Turn button
-    const showEndTurn = isMyTurn && !gameState.pendingPenalty && (gameState.hasDrawnThisTurn || isHonorActive);
+    // End Turn / Skip Turn button (shown in any post-draw window OR Honor Mode)
+    const inPostDraw = gameState.hasDrawnThisTurn || gameState.postDrawAfterPenalty;
+    const showEndTurn = isMyTurn && !gameState.pendingPenalty && (inPostDraw || isHonorActive);
     el.btnEndTurn.classList.toggle('hidden', !showEndTurn);
-    el.btnEndTurn.textContent = gameState.hasDrawnThisTurn ? 'End Turn' : 'Pass Turn';
+    el.btnEndTurn.textContent = inPostDraw ? 'Skip Turn' : 'Pass Turn';
 
     // 7-Sweep button
     const sweepOptions = isMyTurn ? Rules.getAvailableSweepOptions(gameState, viewerIndex) : [];
@@ -1083,6 +1205,7 @@
   // ---------- Suit Picker ----------
 
   function openSuitPicker() {
+    pauseTurnTimer();
     const p = gameState.players[gameState.suitPickerContext.playerIndex];
     const counts = { hearts: 0, diamonds: 0, clubs: 0, spades: 0 };
     for (const c of p.hand) if (c.suit) counts[c.suit]++;
@@ -1138,6 +1261,7 @@
 
     sweepModalState = { suitOptions, activeIndex, selectedIds: new Set(), bottomId: null, topId: null };
     initSweepSelection();
+    pauseTurnTimer();
     el.sweepModal.classList.remove('hidden');
     renderSweepModal();
   }
@@ -1324,11 +1448,19 @@
       }
       captionText = gameState.log[0]?.text || '';
       renderAll();
-      // Do NOT advance turn — player now takes a normal turn!
+
+      // Start post-draw window (smart auto-skip in Strict Mode if no playable cards; Honor Mode always runs full 10s!)
+      const isHonor = gameState.callCrazyEnabled && gameState.ruleMode === 'honor';
+      const hasPlayable = Rules.hasAnyLegalMove(gameState, viewerIndex);
+      if (isHonor || hasPlayable) {
+        startTurnTimer(TURN_CONFIG.POST_DRAW_SECONDS, 'post_draw');
+      } else {
+        startTurnTimer(TURN_CONFIG.NO_PLAY_AUTOSKIP_SECONDS, 'no_play');
+      }
       return;
     }
 
-    const res = Rules.drawCard(gameState, viewerIndex);
+    const res = Rules.drawCard(gameState, viewerIndex, undefined, { deferAutoEnd: true });
     if (!res.ok) { showToast(res.error, 'warn'); return; }
     SFX.drawCard();
     animateFlyCard(null, el.drawPileBtn, el.playerHand, 0);
@@ -1343,14 +1475,29 @@
     if (res.busted) {
       SFX.crazyBust(); shakeTable(); triggerReshuffleFX();
       flashBanner(`BUSTED! #${res.bustRank}`, 'danger');
-    } else if (res.bustWarning) {
+      captionText = gameState.log[0]?.text || '';
+      renderAll();
+      if (res.autoEnded) onTurnEntered();
+      return;
+    }
+    if (res.bustWarning) {
       showToast('BUST WARNING — Drop below the limit this turn or lose!', 'error');
     } else if (res.card && res.playable) {
       showToast(`Drew ${Rules.formatCard(res.card)} — playable!`, 'success');
     }
     captionText = gameState.log[0]?.text || '';
     renderAll();
-    if (res.autoEnded) onTurnEntered();
+
+    if (res.autoEnded) {
+      onTurnEntered();
+    } else {
+      const isHonor = gameState.callCrazyEnabled && gameState.ruleMode === 'honor';
+      if (isHonor || res.playable) {
+        startTurnTimer(TURN_CONFIG.POST_DRAW_SECONDS, 'post_draw');
+      } else {
+        startTurnTimer(TURN_CONFIG.NO_PLAY_AUTOSKIP_SECONDS, 'no_play');
+      }
+    }
   }
 
   function handleEndTurn() {
@@ -1431,6 +1578,7 @@
       if (isMultiHuman() && curIdx !== viewerIndex) { showPassCurtain(curIdx); return; }
       viewerIndex = curIdx;
       renderAll();
+      startTurnTimer(TURN_CONFIG.NORMAL_TURN_SECONDS, 'normal');
       return;
     }
 
@@ -1781,8 +1929,8 @@
 
     // Suit picker & sweep modal
     el.suitModal.querySelectorAll('.suit-choice').forEach((btn) => btn.addEventListener('click', () => selectPendingSuit(btn.dataset.suit)));
-    el.btnSweepClose.addEventListener('click', () => { el.sweepModal.classList.add('hidden'); sweepModalState = null; });
-    el.btnSweepCancel.addEventListener('click', () => { el.sweepModal.classList.add('hidden'); sweepModalState = null; });
+    el.btnSweepClose.addEventListener('click', () => { el.sweepModal.classList.add('hidden'); sweepModalState = null; resumeTurnTimer(); });
+    el.btnSweepCancel.addEventListener('click', () => { el.sweepModal.classList.add('hidden'); sweepModalState = null; resumeTurnTimer(); });
     el.btnSweepConfirm.addEventListener('click', confirmSweepModal);
     el.btnSweepPlaySingle.addEventListener('click', () => {
       if (!sweepModalState) return;
@@ -1797,6 +1945,7 @@
       el.passCurtain.classList.add('hidden');
       viewerIndex = gameState.currentPlayerIndex;
       renderAll();
+      startTurnTimer(TURN_CONFIG.NORMAL_TURN_SECONDS, 'normal');
     });
     el.btnPassCrazy.addEventListener('click', () => executeCallCrazy(Number(el.btnPassCrazy.dataset.callerIndex)));
     el.btnRoNext.addEventListener('click', handleNextRound);
@@ -1820,7 +1969,7 @@
         el.settingsDrawer.classList.add('hidden');
         el.logDrawer.classList.add('hidden');
         el.rulesModal.classList.add('hidden');
-        if (!el.sweepModal.classList.contains('hidden')) { el.sweepModal.classList.add('hidden'); sweepModalState = null; }
+        if (!el.sweepModal.classList.contains('hidden')) { el.sweepModal.classList.add('hidden'); sweepModalState = null; resumeTurnTimer(); }
       }
     });
 
