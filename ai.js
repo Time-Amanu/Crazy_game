@@ -89,6 +89,8 @@
     const player = state.players[playerIndex];
     const nextIdx = Rules.getNextPlayerIndex(state, playerIndex, 1);
     const nextCount = state.players[nextIdx].hand.length;
+    const bustLimit = Rules.getBustLimit(state.players.length);
+    const bustWarning = !!(bustLimit && player.hand.length >= bustLimit);
 
     let bestPlan = null;
     let bestValue = -1;
@@ -96,8 +98,9 @@
     for (const opt of meaningful) {
       const selected = opt.suitCards.slice();
       // Should AI dump bonus switchers too?
-      const includeSwitchers =
-        difficulty === 'easy'
+      const includeSwitchers = bustWarning
+        ? true
+        : difficulty === 'easy'
           ? rand() < 0.4
           : selected.length + opt.bonusSwitchers.length === player.hand.length || // winning sweep!
             player.hand.length <= 5 ||
@@ -177,8 +180,10 @@
     if (state.hasDrawnThisTurn && state.lastDrawnCardId) {
       const drawn = player.hand.find((c) => c.id === state.lastDrawnCardId);
       if (drawn && Rules.evaluateSingleCardPlay(state, playerIndex, drawn).legal) {
-        // Easy AI occasionally passes on playing drawn card
-        if (difficulty === 'easy' && rand() < 0.2) {
+        const bustLimit = Rules.getBustLimit(state.players.length);
+        const mustPlayToSurvive = bustLimit && player.hand.length >= bustLimit;
+        // Easy AI occasionally passes on playing drawn card (unless facing bust!)
+        if (difficulty === 'easy' && !mustPlayToSurvive && rand() < 0.2) {
           return { type: 'end_turn' };
         }
         const chosenSuit = Rules.isSwitcher(drawn) && !state.lastCardIsSwitcher
