@@ -802,9 +802,10 @@
     prevRenderedSuit = suit;
 
     el.dirIndicator.textContent = gameState.direction === 'cw' ? '↻ CW' : '↺ CCW';
+    el.neutralizedBadge.textContent = 'Switcher Cooldown';
     el.neutralizedBadge.classList.toggle(
       'hidden',
-      !(gameState.lastCardIsSwitcher && !gameState.isOpeningPlayPending && gameState.discardPile.length > 0)
+      !(gameState.switcherCooldownActive && !gameState.isOpeningPlayPending && gameState.discardPile.length > 0)
     );
     el.openingBadge.classList.toggle('hidden', !gameState.isOpeningPlayPending);
 
@@ -981,12 +982,16 @@
       return;
     }
     const drop = gameState.lastDrop;
-    const isSweep = drop.actionType === 'sweep' && drop.cards.length > 1;
+    const isMulti = drop.cards.length > 1;
+    const isSweep = drop.actionType === 'sweep' && isMulti;
+    const isChain = drop.actionType === 'chain' && isMulti;
     el.dpTitle.textContent = isSweep
       ? `${drop.playerName} — 7-Sweep (${drop.cards.length} cards)`
-      : drop.playerName;
-    el.dpSubtitle.textContent = isSweep
-      ? 'Displayed bottom → top (verify bridge & top power card)'
+      : isChain
+        ? `${drop.playerName} — Full Turn (${drop.cards.length} cards)`
+        : drop.playerName;
+    el.dpSubtitle.textContent = isMulti
+      ? 'Chronological order: bottom → top (full continuous turn)'
       : 'Most recent card dropped onto the discard pile';
 
     el.dpCards.innerHTML = '';
@@ -994,12 +999,12 @@
       const wrap = document.createElement('div');
       wrap.className = 'dp-card-wrap';
       wrap.appendChild(createCardElement(c));
-      if (isSweep && idx === 0) {
+      if (isMulti && idx === 0) {
         const b = document.createElement('span');
         b.className = 'dp-role-badge dp-role-bottom';
         b.textContent = 'Bottom';
         wrap.appendChild(b);
-      } else if (isSweep && idx === drop.cards.length - 1) {
+      } else if (isMulti && idx === drop.cards.length - 1) {
         const t = document.createElement('span');
         t.className = 'dp-role-badge dp-role-top';
         t.textContent = 'Top';
@@ -1380,13 +1385,10 @@
 
     const topCard = selectedCards.find((c) => c.id === st.topId);
     if (topCard) {
-      let msg = `Top: ${Rules.formatCardWords(topCard)}`;
-      if (Rules.isAceOfSpades(topCard)) msg += ' → +5 ATTACK (only 2♠ counters)';
-      else if (Rules.isTwo(topCard)) msg += ' → +2 ATTACK';
-      else if (Rules.isFive(topCard)) msg += ' → SKIP next player';
-      else if (Rules.isSwitcher(topCard)) msg += ' → Suit Picker';
-      else msg += ` → ${Rules.SUIT_META[topCard.suit].label}`;
-      el.sweepEffectPreview.textContent = msg;
+      const suitLabel = Rules.isJoker(topCard)
+        ? `${Rules.SUIT_META[opt.suit]?.label || 'sweep suit'} (Joker keeps sweep suit)`
+        : Rules.SUIT_META[topCard.suit].label;
+      el.sweepEffectPreview.textContent = `Top: ${Rules.formatCardWords(topCard)} — Sweep powers nullified (sets active suit to ${suitLabel}).`;
     } else el.sweepEffectPreview.textContent = '';
 
     const check = Rules.validateSweep(gameState, viewerIndex, selectedCards.map((c) => c.id), st.bottomId, st.topId);

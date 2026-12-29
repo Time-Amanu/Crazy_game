@@ -43,8 +43,9 @@
     return bestSuit;
   }
 
-  function chooseSweepTopCard(state, playerIndex, cards, bottomCard, nextPlayerCards) {
-    // Prefer putting an attack or skip card on top (especially when next player is low on cards)
+  function chooseSweepTopCard(state, playerIndex, cards, bottomCard) {
+    // 7-Sweep cards lose all special powers! Prefer leaving a plain card of our most common suit on top
+    // (saving/avoiding exposing unnecessary Switchers or Attack cards if possible — though all selected cards are played).
     const remainingIds = new Set(cards.map((c) => c.id));
     const counts = countSuits(state.players[playerIndex].hand, remainingIds);
 
@@ -54,17 +55,10 @@
 
     for (const c of eligibleTops) {
       let score = 0;
-      if (Rules.isAceOfSpades(c)) {
-        score += nextPlayerCards <= 3 ? 120 : 85;
-      } else if (Rules.isFive(c)) {
-        score += state.players.length === 2 ? 95 : nextPlayerCards <= 3 ? 90 : 55;
-      } else if (Rules.isTwo(c)) {
-        score += nextPlayerCards <= 3 ? 80 : 45;
-      } else if (Rules.isSwitcher(c)) {
-        // Putting a Switcher on top gives full suit control — very strong if we have cards left!
-        score += state.players[playerIndex].hand.length - cards.length > 0 ? 70 : 10;
+      if (Rules.isJoker(c)) {
+        score -= 5; // Joker has no suit of its own on top of a sweep
       } else if (c.suit) {
-        score += (counts[c.suit] || 0) * 15;
+        score += (counts[c.suit] || 0) * 18;
       }
       if (score > bestScore) {
         bestScore = score;
@@ -186,7 +180,7 @@
         if (difficulty === 'easy' && !mustPlayToSurvive && rand() < 0.2) {
           return { type: 'end_turn' };
         }
-        const chosenSuit = Rules.isSwitcher(drawn) && !state.lastCardIsSwitcher
+        const chosenSuit = Rules.isSwitcher(drawn) && !state.switcherCooldownActive
           ? pickBestSuit(player.hand, new Set([drawn.id]), rand)
           : null;
         return { type: 'play', cardId: drawn.id, chosenSuit };
@@ -208,7 +202,7 @@
 
     if (difficulty === 'easy') {
       const pick = legal[Math.floor(rand() * legal.length)];
-      const chosenSuit = Rules.isSwitcher(pick) && !(state.lastCardIsSwitcher && !state.isOpeningPlayPending)
+      const chosenSuit = Rules.isSwitcher(pick) && !(state.switcherCooldownActive && !state.isOpeningPlayPending)
         ? Rules.SUITS[Math.floor(rand() * 4)]
         : null;
       return { type: 'play', cardId: pick.id, chosenSuit };
@@ -242,8 +236,8 @@
         const savePenalty = difficulty === 'smart' && Rules.isTwoOfSpades(card) && nextCount > 2 ? -25 : 0;
         score += (nextCount <= 2 ? 115 : 50) + savePenalty;
       } else if (Rules.isSwitcher(card)) {
-        if (!isOpening && state.lastCardIsSwitcher) {
-          // Neutralized switcher — generally avoid wasting a wild card
+        if (!isOpening && state.switcherCooldownActive) {
+          // Powerless (1-turn cooldown) — still wild-placed, generally avoid wasting unless needed
           score -= 40;
         } else if (legal.some((c) => !Rules.isSwitcher(c))) {
           // Save wild Switcher if we have non-wild legal cards (unless opponent is at 1 card!)
@@ -274,7 +268,7 @@
     }
 
     const willNeedSuit =
-      Rules.isSwitcher(bestCard) && (isOpening || !state.lastCardIsSwitcher);
+      Rules.isSwitcher(bestCard) && (isOpening || !state.switcherCooldownActive);
     const chosenSuit = willNeedSuit
       ? pickBestSuit(player.hand, new Set([bestCard.id]), rand)
       : null;

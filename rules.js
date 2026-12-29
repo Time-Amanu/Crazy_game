@@ -300,7 +300,7 @@
       drawPile: state.drawPile.map(cloneCard),
       discardPile: state.discardPile.map(cloneCard),
       activeSuit: state.activeSuit,
-      lastCardIsSwitcher: state.lastCardIsSwitcher,
+      switcherCooldownActive: state.switcherCooldownActive,
       pendingPenalty: state.pendingPenalty ? { ...state.pendingPenalty } : null,
       currentPlayerIndex: state.currentPlayerIndex,
       hasDrawnThisTurn: state.hasDrawnThisTurn,
@@ -325,7 +325,7 @@
     state.drawPile = snap.drawPile.map(cloneCard);
     state.discardPile = snap.discardPile.map(cloneCard);
     state.activeSuit = snap.activeSuit;
-    state.lastCardIsSwitcher = snap.lastCardIsSwitcher;
+    state.switcherCooldownActive = !!snap.switcherCooldownActive;
     state.pendingPenalty = snap.pendingPenalty ? { ...snap.pendingPenalty } : null;
     state.currentPlayerIndex = snap.currentPlayerIndex;
     state.hasDrawnThisTurn = snap.hasDrawnThisTurn;
@@ -375,7 +375,7 @@
       discardPile: [],
       lastDrop: null, // { playerIndex, playerName, actionType, cards, bottomId, topId }
       activeSuit: null,
-      lastCardIsSwitcher: false,
+      switcherCooldownActive: false,
       pendingPenalty: null, // { amount: number, requiresTwoOfSpades: boolean }
       currentPlayerIndex: 0,
       hasDrawnThisTurn: false,
@@ -404,7 +404,7 @@
     state.discardPile = [];
     state.lastDrop = null;
     state.activeSuit = null;
-    state.lastCardIsSwitcher = false;
+    state.switcherCooldownActive = false;
     state.pendingPenalty = null;
     state.hasDrawnThisTurn = false;
     state.postDrawAfterPenalty = false;
@@ -453,7 +453,7 @@
         topId: starter.id,
       };
       state.activeSuit = starter.suit;
-      state.lastCardIsSwitcher = isSwitcher(starter);
+      state.switcherCooldownActive = false;
       state.isOpeningPlayPending = false;
       state.currentPlayerIndex = 0;
 
@@ -466,9 +466,6 @@
       } else {
         addLog(state, `Round 1 started! Opening card flipped: ${formatCard(starter)}.`, 'round');
       }
-      if (state.lastCardIsSwitcher) {
-        addLog(state, `Opening card ${formatCard(starter)} is a Switcher — next Switcher played directly on it will be neutralized.`, 'system');
-      }
     } else {
       // Consecutive round: previous winner receives 1 extra card and plays any card (except Joker)
       const winnerIdx = state.previousWinnerIndex;
@@ -478,7 +475,7 @@
       state.currentPlayerIndex = winnerIdx;
       state.isOpeningPlayPending = true;
       state.activeSuit = null;
-      state.lastCardIsSwitcher = false;
+      state.switcherCooldownActive = false;
       addLog(
         state,
         `Round ${state.roundNumber} started! ${state.players[winnerIdx].name} gets +1 extra card (${state.players[winnerIdx].hand.length} total) and opens with any card except a Joker.`,
@@ -543,8 +540,8 @@
     // Case 3: Normal play
     const top = getTopCard(state);
     if (isSwitcher(card)) {
-      if (state.lastCardIsSwitcher) {
-        return { legal: true, reason: 'Legal (Switcher neutralized — active suit stays the same).' };
+      if (state.switcherCooldownActive) {
+        return { legal: true, reason: 'Legal wild card (Switcher on 1-turn cooldown — active suit stays unchanged).' };
       }
       return { legal: true, reason: 'Wild Switcher — choose the new active suit.' };
     }
@@ -849,14 +846,28 @@
     };
 
     if (cards && cards.length > 0 && (actionType === 'play' || actionType === 'sweep')) {
-      state.lastDrop = {
-        playerIndex,
-        playerName: player ? player.name : '',
-        actionType,
-        cards: cards.map(cloneCard),
-        bottomId: cards[0].id,
-        topId: cards[cards.length - 1].id,
-      };
+      const cloned = cards.map(cloneCard);
+      // Full-turn continuous batch: append if the SAME player just played again (e.g., 5-Skip chain in 1v1!)
+      if (state.lastDrop && state.lastDrop.playerIndex === playerIndex && state.lastDrop.actionType !== 'flip') {
+        const merged = state.lastDrop.cards.concat(cloned);
+        state.lastDrop = {
+          playerIndex,
+          playerName: player ? player.name : '',
+          actionType: actionType === 'sweep' || state.lastDrop.actionType === 'sweep' ? 'sweep' : 'chain',
+          cards: merged,
+          bottomId: merged[0].id,
+          topId: merged[merged.length - 1].id,
+        };
+      } else {
+        state.lastDrop = {
+          playerIndex,
+          playerName: player ? player.name : '',
+          actionType,
+          cards: cloned,
+          bottomId: cloned[0].id,
+          topId: cloned[cloned.length - 1].id,
+        };
+      }
     }
   }
 
@@ -900,18 +911,17 @@
     // 1. Switcher (8, J, Joker)
     if (isSwitcher(topCard)) {
       if (isNeutralizedSwitcher) {
-        // Keep previous activeSuit unchanged; lastCardIsSwitcher stays true
-        state.lastCardIsSwitcher = true;
+        // Keep previous activeSuit unchanged; cooldown is now CONSUMED for the next player!
+        state.switcherCooldownActive = false;
         const nextIndex = getNextPlayerIndex(state, playerIndex, 1);
         return {
           needsSuitPicker: false,
           skippedPlayerIndex: null,
-          effectText: 'Switcher neutralized (back-to-back)! Suit unchanged.',
+          effectText: 'Switcher on cooldown — wild placed, suit unchanged. Cooldown cleared for next player!',
           nextIndex,
         };
       }
-      // Active switcher — player chooses suit
-      state.lastCardIsSwitcher = true;
+      // Active switcher — player chooses suit (cooldown will be set to true for the next player!)
       return {
         needsSuitPicker: true,
         skippedPlayerIndex: null,
@@ -920,8 +930,8 @@
       };
     }
 
-    // Non-switcher card resets lastCardIsSwitcher
-    state.lastCardIsSwitcher = false;
+    // Non-switcher card always clears the 1-turn switcher cooldown
+    state.switcherCooldownActive = false;
     state.activeSuit = topCard.suit;
 
     // 2. 5 (Skip)
@@ -1003,7 +1013,7 @@
     // In Honor Mode, if this move completes the previous player's turn window, clear prior challenge only when THIS turn finishes!
     const snapshotBefore = captureCoreSnapshot(state);
     const wasIllegal = !check.legal;
-    const prevTopWasSwitcher = state.lastCardIsSwitcher;
+    const cooldownWasActive = !!state.switcherCooldownActive;
     const wasOpening = state.isOpeningPlayPending || !getTopCard(state);
     const hadPenalty = state.pendingPenalty && state.pendingPenalty.amount > 0;
 
@@ -1012,11 +1022,12 @@
     state.discardPile.push(card);
     state.isOpeningPlayPending = false;
     state.hasDrawnThisTurn = false;
+    state.postDrawAfterPenalty = false;
     state.lastDrawnCardId = null;
 
-    // Determine power effects
+    // Determine power effects (1-turn switcher cooldown — NOT top-card based!)
     let neutralizedSwitcher = false;
-    if (isSwitcher(card) && !wasOpening && !hadPenalty && prevTopWasSwitcher) {
+    if (isSwitcher(card) && !wasOpening && !hadPenalty && cooldownWasActive) {
       neutralizedSwitcher = true;
     }
     // If an illegal card was played during a penalty stack, keep penalty cleared only? Actually no: if someone illegally plays a 4 on +2 in Honor mode, treat it as played (until Call Crazy reverses it!), clearing penalty if they aren't caught — OR keep activeSuit updated naturally.
@@ -1054,6 +1065,7 @@
     if (effect.needsSuitPicker) {
       if (chosenSuit && SUITS.includes(chosenSuit)) {
         state.activeSuit = chosenSuit;
+        state.switcherCooldownActive = true; // 1-turn cooldown applies ONLY to immediately next player
         state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
         addLog(
           state,
@@ -1176,23 +1188,30 @@
 
     state.isOpeningPlayPending = false;
     state.hasDrawnThisTurn = false;
+    state.postDrawAfterPenalty = false;
     state.lastDrawnCardId = null;
 
-    if (state.pendingPenalty && state.pendingPenalty.amount > 0 && !isTwo(topCard) && !isTwoOfSpades(topCard)) {
+    if (state.pendingPenalty && state.pendingPenalty.amount > 0) {
       state.pendingPenalty = null;
     }
 
-    // Apply power of ONLY the top card (a sweep starting with a non-switcher bottom card is not back-to-back)
-    const bottomWasOnlyCardAndSwitcher = ordered.length === 1 && isSwitcher(topCard) && state.lastCardIsSwitcher;
-    const effect = applyCardPowerOnTop(state, playerIndex, topCard, {
-      neutralizedSwitcher: bottomWasOnlyCardAndSwitcher,
-      fromSweep: true,
-    });
+    // REFINEMENT: All cards dropped in a 7-Sweep lose their special powers (including the top card!).
+    // The chosen top card ONLY sets the new active suit and rank (if Joker, keep sweep suit).
+    state.switcherCooldownActive = false;
+    const newActiveSuit = isJoker(topCard)
+      ? (check.sweepSuit || state.activeSuit || 'spades')
+      : topCard.suit;
+    state.activeSuit = newActiveSuit;
 
     const summary = ordered.map(formatCard).join(' → ');
+    const effect = {
+      needsSuitPicker: false,
+      skippedPlayerIndex: null,
+      effectText: `All sweep card powers nullified. Active suit is now ${SUIT_META[newActiveSuit].label}.`,
+      nextIndex: getNextPlayerIndex(state, playerIndex, 1),
+    };
 
     if (player.hand.length === 0) {
-      state.activeSuit = isJoker(topCard) ? (chosenSuit || check.sweepSuit || state.activeSuit || 'spades') : topCard.suit;
       addLog(state, `${player.name} unleashed a ${ordered.length}-card 7-SWEEP: ${summary}!`, 'sweep');
       recordMoveForChallenge(state, playerIndex, 'sweep', ordered, wasIllegal, check.reason, snapshotBefore);
       const won = applyWinOrPending(state, playerIndex, wasIllegal);
@@ -1204,47 +1223,6 @@
         won,
         pendingWin: state.pendingWinIndex !== null,
         effectText: effect.effectText,
-        skippedPlayerIndex: null,
-      };
-    }
-
-    if (effect.needsSuitPicker) {
-      if (chosenSuit && SUITS.includes(chosenSuit)) {
-        state.activeSuit = chosenSuit;
-        state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
-        addLog(
-          state,
-          `${player.name} played a ${ordered.length}-card 7-SWEEP (${summary}) and switched suit to ${SUIT_META[chosenSuit].symbol} ${SUIT_META[chosenSuit].label}!`,
-          'sweep'
-        );
-        recordMoveForChallenge(state, playerIndex, 'sweep', ordered, wasIllegal, check.reason, snapshotBefore);
-        return {
-          ok: true,
-          cards: ordered,
-          wasIllegal,
-          needsSuitPicker: false,
-          chosenSuit,
-          effectText: `7-Sweep! Suit switched to ${SUIT_META[chosenSuit].label}!`,
-          skippedPlayerIndex: null,
-        };
-      }
-
-      state.phase = 'awaiting_suit';
-      state.suitPickerContext = {
-        playerIndex,
-        card: topCard,
-        wasIllegal,
-        illegalReason: check.reason,
-        snapshotBefore,
-        actionType: 'sweep',
-        allCards: ordered,
-      };
-      return {
-        ok: true,
-        cards: ordered,
-        wasIllegal,
-        needsSuitPicker: true,
-        effectText: '7-Sweep top card is a Switcher — pick the new active suit!',
         skippedPlayerIndex: null,
       };
     }
@@ -1268,7 +1246,7 @@
     state.currentPlayerIndex = effect.nextIndex;
     addLog(
       state,
-      `${player.name} played a ${ordered.length}-card 7-SWEEP (${summary})!${effect.effectText ? ' ' + effect.effectText : ''}`,
+      `${player.name} played a ${ordered.length}-card 7-SWEEP (${summary})! ${effect.effectText}`,
       'sweep'
     );
     recordMoveForChallenge(state, playerIndex, 'sweep', ordered, wasIllegal, check.reason, snapshotBefore);
@@ -1281,7 +1259,7 @@
       busted: bustRes.busted,
       bustRank: bustRes.rank,
       effectText: effect.effectText,
-      skippedPlayerIndex: effect.skippedPlayerIndex,
+      skippedPlayerIndex: null,
     };
   }
 
@@ -1299,6 +1277,7 @@
     const ctx = state.suitPickerContext;
     const player = state.players[ctx.playerIndex];
     state.activeSuit = suit;
+    state.switcherCooldownActive = true; // 1-turn cooldown applies ONLY to the immediately next player
     state.phase = 'playing';
     state.suitPickerContext = null;
 
@@ -1376,10 +1355,11 @@
     addLog(state, `${player.name} drew 1 card.`, 'draw');
 
     if (!playable && state.ruleMode === 'strict' && !deferAutoEnd) {
-      // Auto end turn after drawing an unplayable card (check bust grace period!)
+      // Auto end turn after drawing an unplayable card (clears 1-turn switcher cooldown!)
       state.hasDrawnThisTurn = false;
       state.postDrawAfterPenalty = false;
       state.lastDrawnCardId = null;
+      state.switcherCooldownActive = false;
       const bustRes = resolveEndOfTurnBust(state, playerIndex, rng);
       if (!bustRes.lastPlayerStanding) {
         state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
@@ -1433,6 +1413,7 @@
     state.hasDrawnThisTurn = false;
     state.postDrawAfterPenalty = false;
     state.lastDrawnCardId = null;
+    state.switcherCooldownActive = false;
 
     const bustRes = resolveEndOfTurnBust(state, playerIndex, rng);
     if (!bustRes.lastPlayerStanding) {
@@ -1536,6 +1517,7 @@
     state.hasDrawnThisTurn = false;
     state.postDrawAfterPenalty = false;
     state.lastDrawnCardId = null;
+    state.switcherCooldownActive = false; // Turn ended (draw/skip/pass clears 1-turn switcher cooldown!)
     const bustRes = resolveEndOfTurnBust(state, playerIndex);
     if (!bustRes.lastPlayerStanding) {
       state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
