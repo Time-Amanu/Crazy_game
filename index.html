@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CRAZY — 54-Card Shedding Game</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+  <div id="app" class="app-root">
+    <!-- Decorative confetti canvas -->
+    <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
+
+    <!-- Flying card animation layer -->
+    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+
+    <!-- Dramatic center event flash -->
+    <div id="event-banner" class="event-banner hidden" aria-live="polite"></div>
+
+    <!-- Toast notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- ==================== SETUP SCREEN ==================== -->
+    <section id="setup-screen" class="setup-screen">
+      <div class="setup-card">
+        <div class="setup-hero">
+          <div class="hero-fan" aria-hidden="true">
+            <div class="hero-mini-card red" style="--r:-22deg; --x:-44px;"><span>A</span><span>♥</span></div>
+            <div class="hero-mini-card black" style="--r:-10deg; --x:-18px;"><span>2</span><span>♠</span></div>
+            <div class="hero-mini-card joker" style="--r:3deg; --x:6px;"><span>★</span><span>JK</span></div>
+            <div class="hero-mini-card red" style="--r:15deg; --x:32px;"><span>7</span><span>♦</span></div>
+            <div class="hero-mini-card black" style="--r:27deg; --x:58px;"><span>5</span><span>♣</span></div>
+          </div>
+          <div class="hero-title-group">
+            <span class="eyebrow">54-Card Tabletop Edition</span>
+            <h1 class="game-title">CRAZY</h1>
+            <p class="hero-sub">Match suit or rank, chain 7-Sweeps, deflect +5 stacks, or bluff in Honor Mode.</p>
+          </div>
+          <button id="btn-setup-rules" class="btn btn-ghost btn-sm" type="button">? Rules</button>
+        </div>
+
+        <div class="setup-grid">
+          <div class="setup-panel">
+            <div class="field-group">
+              <label class="field-label">Quick Preset</label>
+              <div class="segmented" id="preset-buttons">
+                <button type="button" class="seg-btn active" data-preset="solo">Solo vs AI</button>
+                <button type="button" class="seg-btn" data-preset="pass">Pass &amp; Play</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field-group">
+                <label class="field-label" for="player-count-range">Players: <strong
+                    id="player-count-display">4</strong></label>
+                <div class="stepper">
+                  <button type="button" class="step-btn" id="btn-pc-minus" aria-label="Decrease players">−</button>
+                  <div class="player-count-pills" id="player-count-pills">
+                    <button type="button" class="pill-btn" data-count="2">2</button>
+                    <button type="button" class="pill-btn" data-count="3">3</button>
+                    <button type="button" class="pill-btn active" data-count="4">4</button>
+                    <button type="button" class="pill-btn" data-count="5">5</button>
+                    <button type="button" class="pill-btn" data-count="6">6</button>
+                  </div>
+                  <button type="button" class="step-btn" id="btn-pc-plus" aria-label="Increase players">+</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Starting Hand <span id="hand-size-auto-badge"
+                    class="badge-mini">AUTO</span></label>
+                <div class="stepper">
+                  <button type="button" class="step-btn" id="btn-hs-minus"
+                    aria-label="Decrease starting hand size">−</button>
+                  <span id="hand-size-display" class="stepper-value">8</span>
+                  <button type="button" class="step-btn" id="btn-hs-plus"
+                    aria-label="Increase starting hand size">+</button>
+                  <button type="button" class="btn-link" id="btn-hs-auto"
+                    title="Reset to recommended size">Auto</button>
+                </div>
+                <span class="field-hint">2p: 10 · 3–4p: 8 · 5–6p: 6</span>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field-group">
+                <label class="field-label">Turn Direction</label>
+                <div class="segmented" id="direction-buttons">
+                  <button type="button" class="seg-btn active" data-dir="cw">↻ Clockwise</button>
+                  <button type="button" class="seg-btn" data-dir="ccw">↺ Counter-CW</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label">Rule Enforcement</label>
+                <div class="segmented" id="mode-buttons">
+                  <button type="button" class="seg-btn active" data-mode="strict">Strict</button>
+                  <button type="button" class="seg-btn" data-mode="honor">Honor ("Call Crazy")</button>
+                </div>
+                <span id="mode-hint" class="field-hint">Highlights legal cards &amp; prevents illegal plays.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="setup-panel seats-panel">
+            <div class="seats-header">
+              <label class="field-label">Players &amp; AI Seats</label>
+              <span class="field-hint">Customize names, human/bot control &amp; difficulty</span>
+            </div>
+            <div id="seat-config-list" class="seat-config-list"></div>
+          </div>
+        </div>
+
+        <div class="setup-footer">
+          <button id="btn-start-game" class="btn btn-primary btn-lg" type="button">
+            Start Match <span class="btn-arrow">→</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== GAME TABLE ==================== -->
+    <section id="game-screen" class="game-screen hidden">
+      <!-- Top HUD bar -->
+      <header class="top-bar">
+        <div class="top-left">
+          <span class="hud-brand">CRAZY</span>
+          <span id="hud-round" class="hud-pill">Round 1</span>
+          <span id="hud-mode" class="hud-pill mode-strict">STRICT</span>
+          <span id="hud-direction" class="hud-pill">↻ CW</span>
+        </div>
+        <div class="top-right">
+          <button id="btn-toggle-mode" class="btn btn-hud" type="button"
+            title="Toggle Strict / Honor mode">Mode</button>
+          <button id="btn-speed" class="btn btn-hud" type="button" title="Toggle animation &amp; AI speed">1×
+            Speed</button>
+          <button id="btn-sound" class="btn btn-hud" type="button" title="Toggle sound effects">🔊 Sound</button>
+          <button id="btn-log" class="btn btn-hud" type="button" title="Open play log">Log</button>
+          <button id="btn-rules" class="btn btn-hud" type="button" title="Game rules">? Rules</button>
+          <button id="btn-new-setup" class="btn btn-hud btn-hud-warn" type="button"
+            title="Return to match setup">Setup</button>
+        </div>
+      </header>
+
+      <!-- Main felt table stage -->
+      <main id="table-stage" class="table-stage">
+        <div class="table-felt">
+          <div class="table-rim"></div>
+
+          <!-- Directional ring around center -->
+          <div id="direction-ring" class="direction-ring cw" aria-hidden="true">
+            <svg viewBox="0 0 420 260" class="dir-svg">
+              <ellipse cx="210" cy="130" rx="192" ry="112" class="dir-ellipse" />
+              <g class="dir-arrows">
+                <polygon points="210,10 226,18 210,26" class="dir-arrow top-arrow" />
+                <polygon points="210,234 194,242 210,250" class="dir-arrow bot-arrow" />
+              </g>
+            </svg>
+          </div>
+
+          <!-- Opponent seats layer -->
+          <div id="opponents-layer" class="opponents-layer"></div>
+
+          <!-- Center table controls: Penalty banner, Draw pile, Active Suit medallion, Discard pile -->
+          <div class="table-center">
+            <div id="penalty-banner" class="penalty-banner hidden" role="status">
+              <span class="penalty-amount">+5</span>
+              <span class="penalty-desc">INCOMING! Counter with 2♠</span>
+            </div>
+
+            <div class="center-piles">
+              <!-- Draw Pile -->
+              <div class="pile-slot">
+                <button id="draw-pile-btn" class="draw-pile" type="button" aria-label="Draw card from deck">
+                  <div class="pile-stack-layer l3"></div>
+                  <div class="pile-stack-layer l2"></div>
+                  <div class="card card-back pile-top">
+                    <div class="card-back-inner">
+                      <span class="back-emblem">★</span>
+                    </div>
+                  </div>
+                  <span id="draw-count" class="pile-count">54</span>
+                </button>
+                <span class="pile-label">Draw Pile</span>
+              </div>
+
+              <!-- Active Suit & Status Medallion -->
+              <div class="suit-medallion-wrap">
+                <div id="suit-medallion" class="suit-medallion suit-none">
+                  <span id="suit-medallion-icon" class="medallion-icon">★</span>
+                  <span id="suit-medallion-label" class="medallion-label">Open</span>
+                </div>
+                <span id="neutralized-badge" class="status-chip chip-muted hidden">Switcher Neutralized</span>
+                <span id="opening-badge" class="status-chip chip-gold hidden">Opening Play (No Joker)</span>
+              </div>
+
+              <!-- Discard Pile (also drag-drop target) -->
+              <div class="pile-slot">
+                <div id="discard-zone" class="discard-zone"
+                  aria-label="Discard pile — click or drag a card here to play">
+                  <div id="discard-stack" class="discard-stack"></div>
+                  <div id="discard-drop-hint" class="discard-drop-hint">Drop to Play</div>
+                </div>
+                <span class="pile-label">Discard Pile</span>
+              </div>
+            </div>
+
+            <!-- Last play quick caption -->
+            <div id="turn-caption" class="turn-caption"></div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Bottom Human Player Area -->
+      <footer class="player-dock">
+        <div class="action-bar">
+          <div class="player-info-chip">
+            <span id="active-player-dot" class="turn-dot"></span>
+            <span id="human-name" class="player-info-name">You</span>
+            <span id="human-card-count" class="count-badge">8</span>
+            <span id="human-turn-status" class="turn-status-pill">Your Turn</span>
+          </div>
+
+          <div class="action-buttons">
+            <button id="btn-draw-action" class="btn btn-secondary" type="button">Draw Card</button>
+            <button id="btn-sweep-action" class="btn btn-sweep hidden" type="button">⚡ 7-Sweep Combo</button>
+            <button id="btn-end-turn" class="btn btn-ghost hidden" type="button">End Turn</button>
+            <button id="btn-finalize-win" class="btn btn-primary hidden" type="button">Confirm Win</button>
+            <button id="btn-call-crazy" class="btn btn-crazy hidden" type="button">
+              <span class="crazy-label">🚨 Call Crazy!</span>
+              <span id="crazy-timer-bar" class="crazy-timer-bar"></span>
+            </button>
+          </div>
+
+          <div class="hand-tools">
+            <button id="btn-sort-suit" class="btn btn-tool active" type="button" title="Sort by suit">Suit</button>
+            <button id="btn-sort-rank" class="btn btn-tool" type="button" title="Sort by rank">Rank</button>
+          </div>
+        </div>
+
+        <div id="hand-scroll" class="hand-scroll">
+          <div id="player-hand" class="player-hand"></div>
+        </div>
+      </footer>
+    </section>
+
+    <!-- ==================== MODALS & OVERLAYS ==================== -->
+
+    <!-- Suit Picker Modal (Active Switcher) -->
+    <div id="suit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+      aria-labelledby="suit-modal-title">
+      <div class="modal-box suit-modal-box">
+        <h2 id="suit-modal-title" class="modal-title">Choose New Active Suit</h2>
+        <p class="modal-sub">Your Switcher is active! Pick the suit the next player must match.</p>
+        <div class="suit-grid">
+          <button type="button" class="suit-choice suit-hearts" data-suit="hearts">
+            <span class="sc-symbol">♥</span>
+            <span class="sc-name">Hearts</span>
+            <span class="sc-count" id="sc-count-hearts">0 in hand</span>
+            <kbd>1</kbd>
+          </button>
+          <button type="button" class="suit-choice suit-diamonds" data-suit="diamonds">
+            <span class="sc-symbol">♦</span>
+            <span class="sc-name">Diamonds</span>
+            <span class="sc-count" id="sc-count-diamonds">0 in hand</span>
+            <kbd>2</kbd>
+          </button>
+          <button type="button" class="suit-choice suit-clubs" data-suit="clubs">
+            <span class="sc-symbol">♣</span>
+            <span class="sc-name">Clubs</span>
+            <span class="sc-count" id="sc-count-clubs">0 in hand</span>
+            <kbd>3</kbd>
+          </button>
+          <button type="button" class="suit-choice suit-spades" data-suit="spades">
+            <span class="sc-symbol">♠</span>
+            <span class="sc-name">Spades</span>
+            <span class="sc-count" id="sc-count-spades">0 in hand</span>
+            <kbd>4</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7-Sweep Combo Builder Modal -->
+    <div id="sweep-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+      aria-labelledby="sweep-modal-title">
+      <div class="modal-box sweep-modal-box">
+        <div class="modal-header">
+          <div>
+            <h2 id="sweep-modal-title" class="modal-title">⚡ Build 7-Sweep Combo</h2>
+            <p id="sweep-modal-sub" class="modal-sub">Select cards to drop, then pick which card lands on TOP.</p>
+          </div>
+          <button id="btn-sweep-close" class="btn-icon" type="button" aria-label="Close">✕</button>
+        </div>
+
+        <div id="sweep-suit-tabs" class="sweep-suit-tabs"></div>
+
+        <div class="sweep-context-bar">
+          <div class="scb-item">
+            <span class="scb-label">Table Top</span>
+            <span id="sweep-table-top" class="scb-value">—</span>
+          </div>
+          <div class="scb-item">
+            <span class="scb-label">Active Suit</span>
+            <span id="sweep-table-suit" class="scb-value">—</span>
+          </div>
+          <div class="scb-item">
+            <span class="scb-label">Sweep Type</span>
+            <span id="sweep-type-badge" class="badge-mini badge-sweep">Standard</span>
+          </div>
+        </div>
+
+        <div class="sweep-section">
+          <div class="sweep-section-title">Suit Cards <span class="hint-inline">(click to toggle in/out)</span></div>
+          <div id="sweep-suit-cards" class="sweep-card-grid"></div>
+        </div>
+
+        <div id="sweep-bonus-section" class="sweep-section">
+          <div class="sweep-section-title">Bonus Dump: Switchers <span class="hint-inline">(8s, Jacks, Jokers)</span>
+          </div>
+          <div id="sweep-bonus-cards" class="sweep-card-grid"></div>
+        </div>
+
+        <div id="sweep-honor-section" class="sweep-section hidden">
+          <div class="sweep-section-title">Other Cards in Hand <span class="hint-inline">(Honor Mode: selectable)</span>
+          </div>
+          <div id="sweep-other-cards" class="sweep-card-grid"></div>
+        </div>
+
+        <div class="sweep-order-box">
+          <div class="sweep-order-col">
+            <span class="order-title">1. Bottom Card <small>(matches table)</small></span>
+            <div id="sweep-bottom-picker" class="order-pills"></div>
+          </div>
+          <div class="sweep-order-arrow">→</div>
+          <div class="sweep-order-col">
+            <span class="order-title">2. Top Card <small>(sets next suit/power)</small></span>
+            <div id="sweep-top-picker" class="order-pills"></div>
+          </div>
+        </div>
+
+        <div id="sweep-effect-preview" class="sweep-effect-preview"></div>
+        <div id="sweep-validation-msg" class="sweep-validation-msg hidden"></div>
+
+        <div class="modal-footer">
+          <button id="btn-sweep-play-single" class="btn btn-ghost" type="button">Play 7 Only</button>
+          <button id="btn-sweep-cancel" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="btn-sweep-confirm" class="btn btn-primary" type="button">Play Sweep</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pass-and-Play Privacy Curtain -->
+    <div id="pass-curtain" class="modal-backdrop pass-curtain hidden" role="dialog" aria-modal="true">
+      <div class="modal-box pass-box">
+        <span class="eyebrow">Pass &amp; Play</span>
+        <h2 id="pass-title" class="modal-title">Pass device to Player 2</h2>
+        <p id="pass-sub" class="modal-sub">Keep hands hidden until they're ready.</p>
+        <div id="pass-last-move" class="pass-last-move"></div>
+        <div class="pass-actions">
+          <button id="btn-pass-crazy" class="btn btn-crazy hidden" type="button">🚨 Call Crazy!</button>
+          <button id="btn-pass-ready" class="btn btn-primary btn-lg" type="button">I'm Ready — Show Hand</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Round Over Modal -->
+    <div id="round-over-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-box round-over-box">
+        <div class="trophy-icon">🏆</div>
+        <h2 id="ro-title" class="modal-title">Player Wins Round 1!</h2>
+        <p id="ro-sub" class="modal-sub"></p>
+        <div id="ro-scoreboard" class="scoreboard"></div>
+        <div class="next-round-note" id="ro-next-note"></div>
+        <div class="modal-footer center">
+          <button id="btn-ro-setup" class="btn btn-secondary" type="button">Match Setup</button>
+          <button id="btn-ro-next" class="btn btn-primary btn-lg" type="button">Next Round →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rules Reference Modal -->
+    <div id="rules-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-box rules-modal-box">
+        <div class="modal-header">
+          <h2 class="modal-title">Crazy — Official Rulebook</h2>
+          <button id="btn-rules-close" class="btn-icon" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="rules-content">
+          <div class="rule-block">
+            <h3>Deck &amp; Setup</h3>
+            <ul>
+              <li><strong>54 cards:</strong> Standard 52 + 2 Jokers (Red &amp; Black).</li>
+              <li><strong>Starting hand:</strong> 2p = 10 · 3–4p = 8 · 5–6p = 6 (configurable).</li>
+              <li><strong>Round 1:</strong> Flips 1 card from the deck (Jokers are reshuffled back in).</li>
+              <li><strong>Round 2+:</strong> Previous winner draws <strong>+1 extra card</strong> and plays any card
+                except a Joker to open.</li>
+              <li><strong>Deck Exhaustion:</strong> Top discard stays; the rest reshuffles into a new draw pile.</li>
+            </ul>
+          </div>
+          <div class="rule-block">
+            <h3>Core Turn Rules</h3>
+            <ul>
+              <li>Match the <strong>active suit</strong> OR the <strong>rank</strong> of the top discard card.</li>
+              <li>Playing a matching rank with a different suit changes the active suit.</li>
+              <li>Can't (or won't) play? <strong>Draw 1 card.</strong> If it's playable, play it immediately or end your
+                turn. You cannot skip without drawing.</li>
+            </ul>
+          </div>
+          <div class="rule-block">
+            <h3>Power Cards</h3>
+            <ul>
+              <li><strong>Switchers (8s, Jacks, Jokers):</strong> Wild (except during +2/+5 stacks, and Jokers cannot
+                open). Choose the new active suit. <em>Back-to-back neutralization:</em> playing a Switcher on another
+                Switcher leaves the suit unchanged with no picker.</li>
+              <li><strong>5 (Skip):</strong> Skips the next player (in 1v1, you immediately play again!).</li>
+              <li><strong>7 (Suit Sweep Combo):</strong> Drop ALL cards of the 7's suit + any Switchers (8/J/Joker) in
+                one turn! Supports <em>Rank-Bridge</em> (e.g., Q♠ on table → Q♥ bottom + 7♥ + all ♥). Pick which card
+                lands on top — if it's a 2, 5, or A♠, its power fires!</li>
+              <li><strong>2 (+2 Attack):</strong> Next player draws 2 &amp; loses turn, unless they counter with another
+                2 (+4, +6, +8...).</li>
+              <li><strong>Ace of Spades (+5 Attack):</strong> Next player draws 5 &amp; loses turn. <strong>ONLY
+                  2♠</strong> can immediately counter it (+7), after which any 2 can stack (+9, +11...).</li>
+            </ul>
+          </div>
+          <div class="rule-block">
+            <h3>Honor Mode ("Call Crazy!")</h3>
+            <ul>
+              <li><strong>Strict Mode:</strong> Highlights legal cards and prevents illegal moves.</li>
+              <li><strong>Honor Mode:</strong> Play any card anytime! Press <strong>Call Crazy!</strong> before the next
+                turn finishes to catch an illegal play — the move is reversed and the offender draws <strong>5 penalty
+                  cards</strong>.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-rules-ok" class="btn btn-primary" type="button">Got It</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Log Slide Drawer -->
+    <aside id="log-drawer" class="log-drawer hidden" aria-label="Game play log">
+      <div class="drawer-header">
+        <h3>Play Log</h3>
+        <button id="btn-log-close" class="btn-icon" type="button" aria-label="Close log">✕</button>
+      </div>
+      <div id="log-list" class="log-list"></div>
+    </aside>
+  </div>
+
+  <script src="sounds.js"></script>
+  <script src="rules.js"></script>
+  <script src="ai.js"></script>
+  <script src="app.js"></script>
+</body>
+
+</html>
