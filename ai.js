@@ -278,15 +278,30 @@
   }
 
   /**
-   * Decides whether an AI notices an illegal human move in Honor Mode.
+   * Decides whether an AI catches an illegal move or missed Last Card when Call Crazy is ON.
    */
   function shouldAICallCrazy(state, aiIndex, rng) {
     const rand = rng || Math.random;
+    if (!state.callCrazyEnabled) return false;
     const move = state.lastMove;
-    if (!move || !move.canChallenge || move.resolved || !move.wasIllegal) return false;
+    if (!move || !move.canChallenge || move.resolved) return false;
     if (move.playerIndex === aiIndex) return false;
+    const hasViolation =
+      (state.ruleMode === 'honor' && move.wasIllegal) || move.missedLastCard;
+    if (!hasViolation) return false;
     const diff = state.players[aiIndex].difficulty || 'normal';
-    const chance = diff === 'smart' ? 0.85 : diff === 'normal' ? 0.6 : 0.28;
+    const chance = diff === 'smart' ? 0.85 : diff === 'normal' ? 0.6 : 0.3;
+    return rand() < chance;
+  }
+
+  /**
+   * Decides whether an AI remembers to call "Last Card!" when dropping to 1 card.
+   */
+  function shouldAIDeclareLastCard(state, aiIndex, rng) {
+    const rand = rng || Math.random;
+    if (!state.callCrazyEnabled) return false;
+    const diff = state.players[aiIndex].difficulty || 'normal';
+    const chance = diff === 'smart' ? 0.9 : diff === 'normal' ? 0.72 : 0.45;
     return rand() < chance;
   }
 
@@ -294,5 +309,6 @@
     decideMove,
     pickBestSuit,
     shouldAICallCrazy,
+    shouldAIDeclareLastCard,
   };
 });

@@ -64,6 +64,12 @@
     return 6;
   }
 
+  function getBustLimit(playerCount) {
+    if (playerCount <= 2) return 19;
+    if (playerCount <= 4) return 16;
+    return 13;
+  }
+
   function formatCard(card) {
     if (!card) return 'None';
     if (isJoker(card)) return card.jokerColor === 'red' ? 'Red Joker' : 'Black Joker';
@@ -237,6 +243,7 @@
       hand: [],
       roundsWon: 0,
       totalPenaltyPoints: 0,
+      declaredLastCard: false,
       colorIndex: idx,
     }));
 
@@ -245,15 +252,19 @@
       Math.min(Math.floor(50 / players.length), config.handSize || getDefaultHandSize(players.length))
     );
 
+    const callCrazyEnabled = !!config.callCrazyEnabled;
+
     const state = {
       players,
       handSize,
       direction: config.direction === 'ccw' ? 'ccw' : 'cw',
-      ruleMode: config.ruleMode === 'honor' ? 'honor' : 'strict',
+      callCrazyEnabled,
+      ruleMode: callCrazyEnabled && config.ruleMode === 'honor' ? 'honor' : 'strict',
       roundNumber: 0,
       previousWinnerIndex: null,
       drawPile: [],
       discardPile: [],
+      lastDrop: null, // { playerIndex, playerName, actionType, cards, bottomId, topId }
       activeSuit: null,
       lastCardIsSwitcher: false,
       pendingPenalty: null, // { amount: number, requiresTwoOfSpades: boolean }
@@ -265,7 +276,7 @@
       suitPickerContext: null, // { playerIndex, cardId, sweepInfo }
       winnerIndex: null,
       pendingWinIndex: null, // used in Honor mode when winner's last move can still be challenged
-      lastMove: null, // { id, playerIndex, actionType, cards, wasIllegal, reason, snapshotBefore, canChallenge, resolved }
+      lastMove: null, // { id, playerIndex, actionType, cards, wasIllegal, missedLastCard, reason, snapshotBefore, canChallenge, resolved }
       moveSeq: 0,
       log: [],
       logSeq: 0,
@@ -280,6 +291,7 @@
     state.roundNumber += 1;
     state.drawPile = shuffle(createDeck(), rng);
     state.discardPile = [];
+    state.lastDrop = null;
     state.activeSuit = null;
     state.lastCardIsSwitcher = false;
     state.pendingPenalty = null;
@@ -292,7 +304,10 @@
     state.lastMove = null;
     state.reshuffleCount = 0;
 
-    for (const p of state.players) p.hand = [];
+    for (const p of state.players) {
+      p.hand = [];
+      p.declaredLastCard = false;
+    }
 
     // Deal base hand size (round-robin feels authentic)
     for (let c = 0; c < state.handSize; c++) {
@@ -314,6 +329,14 @@
         starter = state.drawPile.pop();
       }
       state.discardPile.push(starter);
+      state.lastDrop = {
+        playerIndex: -1,
+        playerName: 'Opening Flip',
+        actionType: 'flip',
+        cards: [cloneCard(starter)],
+        bottomId: starter.id,
+        topId: starter.id,
+      };
       state.activeSuit = starter.suit;
       state.lastCardIsSwitcher = isSwitcher(starter);
       state.isOpeningPlayPending = false;
@@ -684,18 +707,68 @@
   }
 
   function recordMoveForChallenge(state, playerIndex, actionType, cards, wasIllegal, reason, snapshotBefore) {
+    const player = state.players[playerIndex];
+    const landedOnOne = player && player.hand.length === 1;
+    const missedLastCard = !!(state.callCrazyEnabled && landedOnOne && !player.declaredLastCard);
+    if (!landedOnOne && player) {
+      player.declaredLastCard = false;
+    }
+
+    const canChallenge = !!(
+      state.callCrazyEnabled &&
+      (state.ruleMode === 'honor' || missedLastCard)
+    );
+
     state.lastMove = {
       id: ++state.moveSeq,
       playerIndex,
-      playerName: state.players[playerIndex].name,
+      playerName: player ? player.name : '',
       actionType,
       cards: cards ? cards.map(cloneCard) : [],
       wasIllegal: !!wasIllegal,
-      reason: reason || '',
+      missedLastCard,
+      reason: reason || (missedLastCard ? 'Forgot to call "Last Card"!' : ''),
       snapshotBefore,
-      canChallenge: state.ruleMode === 'honor',
+      canChallenge,
       resolved: false,
     };
+
+    if (cards && cards.length > 0 && (actionType === 'play' || actionType === 'sweep')) {
+      state.lastDrop = {
+        playerIndex,
+        playerName: player ? player.name : '',
+        actionType,
+        cards: cards.map(cloneCard),
+        bottomId: cards[0].id,
+        topId: cards[cards.length - 1].id,
+      };
+    }
+  }
+
+  function declareLastCard(state, playerIndex) {
+    const player = state.players[playerIndex];
+    if (!player) return { ok: false, error: 'Invalid player.' };
+    if (!state.callCrazyEnabled) {
+      return { ok: false, error: 'Call Crazy rule is turned OFF.' };
+    }
+    if (player.hand.length !== 2 && player.hand.length !== 1) {
+      return { ok: false, error: 'You can only call Last Card with 2 cards (before playing) or 1 card!' };
+    }
+    player.declaredLastCard = true;
+    // If they already played down to 1 and haven't been caught yet, clear the violation!
+    if (
+      state.lastMove &&
+      state.lastMove.playerIndex === playerIndex &&
+      state.lastMove.missedLastCard &&
+      !state.lastMove.resolved
+    ) {
+      state.lastMove.missedLastCard = false;
+      if (!state.lastMove.wasIllegal && state.ruleMode === 'strict') {
+        state.lastMove.canChallenge = false;
+      }
+    }
+    addLog(state, `${player.name} called "LAST CARD!"`, 'power');
+    return { ok: true };
   }
 
   function clearMoveChallenge(state) {
@@ -807,7 +880,8 @@
     const card = player.hand[cardIdx];
     const check = evaluateSingleCardPlay(state, playerIndex, card);
 
-    if (!check.legal && state.ruleMode === 'strict') {
+    const isHonor = state.callCrazyEnabled && state.ruleMode === 'honor';
+    if (!check.legal && !isHonor) {
       return { ok: false, error: check.reason, illegal: true };
     }
 
@@ -937,7 +1011,8 @@
     }
 
     const check = validateSweep(state, playerIndex, cardIds, bottomCardId, topCardId);
-    if (!check.legal && state.ruleMode === 'strict') {
+    const isHonor = state.callCrazyEnabled && state.ruleMode === 'honor';
+    if (!check.legal && !isHonor) {
       return { ok: false, error: check.reason, illegal: true };
     }
 
@@ -1132,6 +1207,7 @@
     }
 
     player.hand.push(card);
+    player.declaredLastCard = false;
     state.hasDrawnThisTurn = true;
     state.lastDrawnCardId = card.id;
 
@@ -1179,6 +1255,7 @@
       player.hand.push(card);
       drawnCards.push(card);
     }
+    if (player.hand.length > 1) player.declaredLastCard = false;
 
     state.pendingPenalty = null;
     state.hasDrawnThisTurn = false;
@@ -1210,7 +1287,7 @@
     }
 
     if (!state.hasDrawnThisTurn) {
-      if (state.ruleMode === 'strict') {
+      if (!(state.callCrazyEnabled && state.ruleMode === 'honor')) {
         return { ok: false, error: 'You cannot skip your turn without drawing a card.' };
       }
       // Honor Mode illegal skip!
@@ -1237,12 +1314,14 @@
   }
 
   /**
-   * "Call Crazy!" in Honor Mode.
-   * If lastMove was illegal, reverses it completely and makes offender draw 5 penalty cards.
+   * "Call Crazy!" — works when callCrazyEnabled is ON.
+   * - In Strict Mode: catches missed "Last Card!" callouts (+5 penalty cards).
+   * - In Honor Mode: catches illegal moves (reversed + 5 penalty cards + turn skipped)
+   *   AND missed "Last Card!" callouts (+5 penalty cards).
    */
   function callCrazy(state, callerIndex, rng) {
-    if (state.ruleMode !== 'honor') {
-      return { ok: false, error: 'Call Crazy is only available in Honor Mode.' };
+    if (!state.callCrazyEnabled) {
+      return { ok: false, error: 'Call Crazy rule is turned OFF.' };
     }
     const move = state.lastMove;
     if (!move || !move.canChallenge || move.resolved) {
@@ -1257,51 +1336,81 @@
     move.resolved = true;
     move.canChallenge = false;
 
-    if (!move.wasIllegal) {
-      addLog(state, `${caller.name} called CRAZY on ${offender.name} — false alarm! Move was legal.`, 'system');
-      // If a win was pending, finalize it
-      if (state.pendingWinIndex !== null) {
-        finalizePendingWin(state);
+    // 1. Illegal move violation (Honor Mode only)
+    if (state.ruleMode === 'honor' && move.wasIllegal) {
+      restoreCoreSnapshot(state, move.snapshotBefore);
+      state.pendingWinIndex = null;
+      state.phase = 'playing';
+
+      const penaltyCards = [];
+      let reshuffledAny = false;
+      for (let i = 0; i < 5; i++) {
+        const { card, reshuffled } = drawOneFromPile(state, rng);
+        if (reshuffled) reshuffledAny = true;
+        if (!card) break;
+        state.players[move.playerIndex].hand.push(card);
+        penaltyCards.push(card);
       }
-      return { ok: true, caught: false, callerName: caller.name, offenderName: offender.name };
+
+      state.players[move.playerIndex].declaredLastCard = false;
+      state.hasDrawnThisTurn = false;
+      state.lastDrawnCardId = null;
+      state.currentPlayerIndex = getNextPlayerIndex(state, move.playerIndex, 1);
+
+      addLog(
+        state,
+        `CRAZY CALLED by ${caller.name}! ${offender.name} busted (${move.reason}) — move reversed + drew ${penaltyCards.length} penalty cards!`,
+        'crazy'
+      );
+
+      return {
+        ok: true,
+        caught: true,
+        violationType: 'illegal_move',
+        callerName: caller.name,
+        offenderIndex: move.playerIndex,
+        offenderName: offender.name,
+        reason: move.reason,
+        penaltyCount: penaltyCards.length,
+        reshuffled: reshuffledAny,
+      };
     }
 
-    // CAUGHT! Restore snapshot prior to the illegal move, then draw 5 penalty cards for the offender
-    restoreCoreSnapshot(state, move.snapshotBefore);
-    state.pendingWinIndex = null;
-    state.phase = 'playing';
-
-    const penaltyCards = [];
-    let reshuffledAny = false;
-    for (let i = 0; i < 5; i++) {
-      const { card, reshuffled } = drawOneFromPile(state, rng);
-      if (reshuffled) reshuffledAny = true;
-      if (!card) break;
-      state.players[move.playerIndex].hand.push(card);
-      penaltyCards.push(card);
+    // 2. Missed "Last Card!" violation (both Strict & Honor when callCrazyEnabled is ON)
+    if (move.missedLastCard && offender.hand.length === 1 && !offender.declaredLastCard) {
+      const penaltyCards = [];
+      let reshuffledAny = false;
+      for (let i = 0; i < 5; i++) {
+        const { card, reshuffled } = drawOneFromPile(state, rng);
+        if (reshuffled) reshuffledAny = true;
+        if (!card) break;
+        offender.hand.push(card);
+        penaltyCards.push(card);
+      }
+      offender.declaredLastCard = false;
+      addLog(
+        state,
+        `CRAZY CALLED by ${caller.name}! ${offender.name} forgot "Last Card!" — drew ${penaltyCards.length} penalty cards!`,
+        'crazy'
+      );
+      return {
+        ok: true,
+        caught: true,
+        violationType: 'last_card',
+        callerName: caller.name,
+        offenderIndex: move.playerIndex,
+        offenderName: offender.name,
+        reason: 'Forgot to call "Last Card!"',
+        penaltyCount: penaltyCards.length,
+        reshuffled: reshuffledAny,
+      };
     }
 
-    // Offender loses their turn after being caught & penalized
-    state.hasDrawnThisTurn = false;
-    state.lastDrawnCardId = null;
-    state.currentPlayerIndex = getNextPlayerIndex(state, move.playerIndex, 1);
-
-    addLog(
-      state,
-      `CRAZY CALLED by ${caller.name}! ${offender.name} busted (${move.reason}) — move reversed + drew ${penaltyCards.length} penalty cards!`,
-      'crazy'
-    );
-
-    return {
-      ok: true,
-      caught: true,
-      callerName: caller.name,
-      offenderIndex: move.playerIndex,
-      offenderName: offender.name,
-      reason: move.reason,
-      penaltyCount: penaltyCards.length,
-      reshuffled: reshuffledAny,
-    };
+    addLog(state, `${caller.name} called CRAZY on ${offender.name} — false alarm! Move was legal.`, 'system');
+    if (state.pendingWinIndex !== null) {
+      finalizePendingWin(state);
+    }
+    return { ok: true, caught: false, callerName: caller.name, offenderName: offender.name };
   }
 
   return {
@@ -1317,6 +1426,7 @@
     isSeven,
     isAttack,
     getDefaultHandSize,
+    getBustLimit,
     formatCard,
     formatCardWords,
     sortHand,
@@ -1341,6 +1451,7 @@
     acceptPenalty,
     endTurn,
     callCrazy,
+    declareLastCard,
     finalizePendingWin,
     clearMoveChallenge,
     addLog,
