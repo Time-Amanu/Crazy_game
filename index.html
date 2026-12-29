@@ -20,98 +20,73 @@
     <!-- Toast notifications -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <!-- ==================== SETUP SCREEN ==================== -->
+    <!-- ==================== CLEAN POKER LOBBY SCREEN ==================== -->
     <section id="setup-screen" class="setup-screen">
+      <div class="lobby-felt-bg" aria-hidden="true"></div>
       <div class="setup-card">
         <div class="setup-hero">
-          <div class="hero-fan" aria-hidden="true">
-            <div class="hero-mini-card red" style="--r:-20deg; --x:-40px;"><span>A</span><span>♥</span></div>
-            <div class="hero-mini-card black" style="--r:-8deg; --x:-15px;"><span>2</span><span>♠</span></div>
-            <div class="hero-mini-card joker" style="--r:4deg; --x:8px;"><span>★</span><span>JK</span></div>
-            <div class="hero-mini-card red" style="--r:16deg; --x:32px;"><span>7</span><span>♦</span></div>
-            <div class="hero-mini-card black" style="--r:26deg; --x:54px;"><span>5</span><span>♣</span></div>
-          </div>
-          <div class="hero-title-group">
-            <span class="eyebrow">54-Card Shedding Game</span>
+          <div class="hero-brand">
             <h1 class="game-title">CRAZY</h1>
-            <p class="hero-sub">Classic oval table. Fast AI opponents. Strict or Call Crazy play.</p>
+            <span class="hero-sub">54-Card Shedding · Oval Poker Table</span>
           </div>
           <button id="btn-setup-rules" class="btn btn-ghost btn-sm" type="button">? Rules</button>
         </div>
 
-        <div class="setup-grid">
-          <div class="setup-panel">
+        <div class="lobby-controls">
+          <div class="lobby-row-2">
             <div class="field-group">
-              <label class="field-label">Quick Preset</label>
-              <div class="segmented" id="preset-buttons">
-                <button type="button" class="seg-btn active" data-preset="solo">Solo vs AI</button>
-                <button type="button" class="seg-btn" data-preset="pass">Pass &amp; Play</button>
+              <label class="field-label">Players</label>
+              <div class="segmented" id="player-count-pills">
+                <button type="button" class="seg-btn pill-btn" data-count="2">2</button>
+                <button type="button" class="seg-btn pill-btn" data-count="3">3</button>
+                <button type="button" class="seg-btn pill-btn active" data-count="4">4</button>
+                <button type="button" class="seg-btn pill-btn" data-count="5">5</button>
+                <button type="button" class="seg-btn pill-btn" data-count="6">6</button>
               </div>
-            </div>
-
-            <div class="field-row">
-              <div class="field-group">
-                <label class="field-label">Players: <strong id="player-count-display">4</strong></label>
-                <div class="stepper">
-                  <button type="button" class="step-btn" id="btn-pc-minus" aria-label="Decrease players">−</button>
-                  <div class="player-count-pills" id="player-count-pills">
-                    <button type="button" class="pill-btn" data-count="2">2</button>
-                    <button type="button" class="pill-btn" data-count="3">3</button>
-                    <button type="button" class="pill-btn active" data-count="4">4</button>
-                    <button type="button" class="pill-btn" data-count="5">5</button>
-                    <button type="button" class="pill-btn" data-count="6">6</button>
-                  </div>
-                  <button type="button" class="step-btn" id="btn-pc-plus" aria-label="Increase players">+</button>
-                </div>
-              </div>
-
-              <div class="field-group">
-                <label class="field-label">Starting Hand <span id="hand-size-auto-badge" class="badge-mini">AUTO</span></label>
-                <div class="stepper">
-                  <button type="button" class="step-btn" id="btn-hs-minus" aria-label="Decrease starting hand size">−</button>
-                  <span id="hand-size-display" class="stepper-value">8</span>
-                  <button type="button" class="step-btn" id="btn-hs-plus" aria-label="Increase starting hand size">+</button>
-                  <button type="button" class="btn-link" id="btn-hs-auto" title="Reset to recommended size">Auto</button>
-                </div>
-                <span class="field-hint">2p: 10 · 3–4p: 8 · 5–6p: 6</span>
-              </div>
+              <span id="lobby-bust-hint" class="field-hint">Hand limit: 16 cards · Start: 8 each</span>
             </div>
 
             <div class="field-group">
-              <label class="field-label">Turn Direction</label>
+              <label class="field-label">Direction</label>
               <div class="segmented" id="direction-buttons">
-                <button type="button" class="seg-btn active" data-dir="cw">↻ Clockwise</button>
-                <button type="button" class="seg-btn" data-dir="ccw">↺ Counter-CW</button>
+                <button type="button" class="seg-btn active" data-dir="cw">↻ CW</button>
+                <button type="button" class="seg-btn" data-dir="ccw">↺ CCW</button>
               </div>
-            </div>
-
-            <div class="field-group call-crazy-setup-box">
-              <div class="toggle-row">
-                <div>
-                  <label class="field-label" style="margin:0;">Call Crazy Rule</label>
-                  <span id="cc-toggle-hint" class="field-hint">OFF — Automatic enforcement, fast friction-free turns.</span>
-                </div>
-                <div class="segmented compact-seg" id="cc-toggle-buttons">
-                  <button type="button" class="seg-btn active" data-cc="off">OFF</button>
-                  <button type="button" class="seg-btn" data-cc="on">ON</button>
-                </div>
-              </div>
-
-              <div id="mode-sub-group" class="mode-sub-group hidden">
-                <label class="field-label" style="font-size:0.7rem;">When ON — Rule Style</label>
-                <div class="segmented" id="mode-buttons">
-                  <button type="button" class="seg-btn active" data-mode="strict">Strict (Last Card only)</button>
-                  <button type="button" class="seg-btn" data-mode="honor">Honor (All Illegal Moves)</button>
-                </div>
-                <span id="mode-hint" class="field-hint">Only missed Last Card callouts can be challenged.</span>
-              </div>
+              <span class="field-hint">Starting hand <span id="hand-size-display">8</span>
+                <button type="button" class="mini-step" id="btn-hs-minus" aria-label="Decrease">−</button>
+                <button type="button" class="mini-step" id="btn-hs-plus" aria-label="Increase">+</button>
+                <button type="button" class="btn-link" id="btn-hs-auto">Auto</button>
+              </span>
             </div>
           </div>
 
-          <div class="setup-panel seats-panel">
+          <div class="field-group">
+            <div class="toggle-row">
+              <div>
+                <label class="field-label" style="margin:0;">Call Crazy Rule</label>
+                <span id="cc-toggle-hint" class="field-hint">OFF — Automatic rules, fast turns.</span>
+              </div>
+              <div class="segmented compact-seg" id="cc-toggle-buttons">
+                <button type="button" class="seg-btn active" data-cc="off">OFF</button>
+                <button type="button" class="seg-btn" data-cc="on">ON</button>
+              </div>
+            </div>
+            <div id="mode-sub-group" class="mode-sub-group hidden">
+              <div class="segmented" id="mode-buttons">
+                <button type="button" class="seg-btn active" data-mode="strict">Strict (Last Card only)</button>
+                <button type="button" class="seg-btn" data-mode="honor">Honor (All Illegal Moves)</button>
+              </div>
+              <span id="mode-hint" class="field-hint">Only missed Last Card callouts can be challenged.</span>
+            </div>
+          </div>
+
+          <div class="field-group">
             <div class="seats-header">
-              <label class="field-label">Players &amp; AI Seats</label>
-              <span class="field-hint">Bust limits: 2p:19 · 3–4p:16 · 5–6p:13</span>
+              <label class="field-label">Seats</label>
+              <div class="segmented tiny-seg" id="preset-buttons">
+                <button type="button" class="seg-btn active" data-preset="solo">Solo vs AI</button>
+                <button type="button" class="seg-btn" data-preset="pass">Pass &amp; Play</button>
+              </div>
             </div>
             <div id="seat-config-list" class="seat-config-list"></div>
           </div>
@@ -119,7 +94,7 @@
 
         <div class="setup-footer">
           <button id="btn-start-game" class="btn btn-primary btn-lg" type="button">
-            Start Match <span class="btn-arrow">→</span>
+            Deal Cards →
           </button>
         </div>
       </div>
@@ -163,6 +138,11 @@
             <div id="penalty-banner" class="penalty-banner hidden" role="status">
               <span class="penalty-amount">+5</span>
               <span class="penalty-desc">INCOMING · Counter 2♠</span>
+            </div>
+
+            <!-- Bust Grace Period Warning Banner -->
+            <div id="bust-warning-banner" class="bust-warning-banner hidden" role="alert">
+              ⚠ BUST WARNING — Drop below the limit this turn or lose!
             </div>
 
             <!-- 3. Active Suit & Direction Indicator (above discard) -->
@@ -438,9 +418,10 @@
           <div class="rule-block">
             <h3>Deck &amp; Rounds</h3>
             <ul>
-              <li><strong>54 cards:</strong> 52 standard + 2 Jokers. Starting hand: 2p=10, 3–4p=8, 5–6p=6.</li>
-              <li><strong>Round 1:</strong> Flips 1 non-Joker card. <strong>Round 2+:</strong> Previous winner gets <strong>+1 extra card</strong> and opens with any card except a Joker.</li>
-              <li><strong>Deck Exhaustion:</strong> Top discard stays; rest reshuffles into the draw pile.</li>
+              <li><strong>54 cards:</strong> 52 standard + 2 Jokers. Jokers can be dealt/drawn normally, but cannot be the very first card played or flipped.</li>
+              <li><strong>Starting hand:</strong> 2p=10, 3–4p=8, 5–6p=6. <strong>Round 2+:</strong> Previous winner gets <strong>+1 extra card</strong> and opens (no Joker).</li>
+              <li><strong>Deck Exhaustion:</strong> Top discard stays; rest reshuffles (double-pass crypto Fisher-Yates).</li>
+              <li><strong>Hand-Limit Bust Grace:</strong> 5–6p: 13 · 4p: 16 · 3p: 19 (2p: no limit). Hitting the limit triggers a warning — drop below it before ending your turn or bust &amp; reshuffle your hand into the draw pile!</li>
             </ul>
           </div>
           <div class="rule-block">
@@ -450,7 +431,7 @@
               <li><strong>Switchers (8, J, Joker):</strong> Wild (not on +2/+5 stacks; no Joker opener). Back-to-back Switcher is neutralized.</li>
               <li><strong>5 (Skip):</strong> Skips next player (extra turn in 1v1).</li>
               <li><strong>7 (Suit Sweep):</strong> Drop all cards of the 7’s suit + Switchers (supports Rank-Bridge). Choose bottom &amp; top card.</li>
-              <li><strong>2 (+2) &amp; A♠ (+5):</strong> Stackable attacks. Only <strong>2♠</strong> counters A♠ (+7); then any 2 stacks (+9, +11…).</li>
+              <li><strong>2 (+2) &amp; A♠ (+5):</strong> Stackable attacks. Only <strong>2♠</strong> counters A♠ (+7); then any 2 stacks (+9, +11…). Drawing a penalty clears the stack and you <strong>still take your normal turn</strong>!</li>
             </ul>
           </div>
           <div class="rule-block">
