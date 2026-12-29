@@ -65,9 +65,10 @@
   }
 
   function getBustLimit(playerCount) {
-    if (playerCount <= 2) return 19;
-    if (playerCount <= 4) return 16;
-    return 13;
+    if (playerCount >= 5) return 13;
+    if (playerCount === 4) return 16;
+    if (playerCount === 3) return 19;
+    return null; // 2-player head-to-head has no hand-limit bust
   }
 
   function formatCard(card) {
@@ -104,7 +105,16 @@
     return copy;
   }
 
-  // ---------- Deck & Shuffle ----------
+  // ---------- Deck & Crypto Fisher-Yates Shuffle ----------
+
+  function cryptoRandom() {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return buf[0] / 0x100000000;
+    }
+    return Math.random();
+  }
 
   function createDeck() {
     const deck = [];
@@ -124,8 +134,7 @@
     return deck;
   }
 
-  function shuffle(array, rng) {
-    const rand = rng || Math.random;
+  function fisherYatesPass(array, rand) {
     const arr = array.slice();
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
@@ -134,6 +143,16 @@
       arr[j] = tmp;
     }
     return arr;
+  }
+
+  function shuffle(array, rng) {
+    const rand = rng || cryptoRandom;
+    // Double-pass Fisher-Yates shuffle for true unpredictability with zero clustering
+    return fisherYatesPass(fisherYatesPass(array, rand), rand);
+  }
+
+  function getActivePlayerCount(state) {
+    return state.players.filter((p) => !p.eliminated).length;
   }
 
   function getTopCard(state) {
@@ -145,7 +164,89 @@
     const n = state.players.length;
     const s = steps === undefined ? 1 : steps;
     const dir = state.direction === 'ccw' ? -1 : 1;
-    return (((fromIndex + dir * s) % n) + n) % n;
+    let idx = fromIndex;
+    let remaining = s;
+    let guard = 0;
+    while (remaining > 0 && guard < n * 4) {
+      idx = (((idx + dir) % n) + n) % n;
+      if (!state.players[idx] || !state.players[idx].eliminated) {
+        remaining--;
+      }
+      guard++;
+    }
+    return idx;
+  }
+
+  function checkAndTriggerBustWarning(state, playerIndex) {
+    const limit = getBustLimit(state.players.length);
+    const p = state.players[playerIndex];
+    if (!limit || !p || p.eliminated) return false;
+    if (p.hand.length >= limit) {
+      if (state.bustGracePlayerIndex !== playerIndex) {
+        state.bustGracePlayerIndex = playerIndex;
+        addLog(
+          state,
+          `BUST WARNING: ${p.name} has ${p.hand.length} cards (limit ${limit}) — must drop below ${limit} this turn or bust!`,
+          'penalty'
+        );
+      }
+      return true;
+    }
+    if (state.bustGracePlayerIndex === playerIndex) {
+      state.bustGracePlayerIndex = null;
+    }
+    return false;
+  }
+
+  /**
+   * Resolves end-of-turn bust check for a player who just finished acting.
+   * Returns { busted: boolean, rank: number | null, lastPlayerStanding: boolean }.
+   */
+  function resolveEndOfTurnBust(state, playerIndex, rng) {
+    const limit = getBustLimit(state.players.length);
+    const p = state.players[playerIndex];
+    if (!limit || !p || p.eliminated) {
+      return { busted: false, rank: null, lastPlayerStanding: false };
+    }
+    if (p.hand.length < limit) {
+      if (state.bustGracePlayerIndex === playerIndex) {
+        state.bustGracePlayerIndex = null;
+        addLog(state, `${p.name} escaped the bust limit (${p.hand.length}/${limit})!`, 'system');
+      }
+      return { busted: false, rank: null, lastPlayerStanding: false };
+    }
+
+    // BUST! Rank last among currently active players and shuffle hand back into draw pile
+    const activeBefore = getActivePlayerCount(state);
+    p.eliminated = true;
+    p.bustRank = activeBefore;
+    p.declaredLastCard = false;
+    state.bustGracePlayerIndex = null;
+
+    const returned = p.hand.splice(0, p.hand.length);
+    if (returned.length > 0) {
+      state.drawPile = shuffle(state.drawPile.concat(returned), rng);
+    }
+
+    addLog(
+      state,
+      `${p.name} BUSTED with ${returned.length} cards (limit ${limit}) — ranked #${activeBefore}! Hand shuffled back into draw pile.`,
+      'crazy'
+    );
+
+    const remaining = state.players.filter((pl) => !pl.eliminated);
+    if (remaining.length === 1) {
+      const winnerIdx = state.players.indexOf(remaining[0]);
+      state.phase = 'round_over';
+      state.winnerIndex = winnerIdx;
+      state.pendingWinIndex = null;
+      state.previousWinnerIndex = winnerIdx;
+      state.players[winnerIdx].roundsWon += 1;
+      addLog(state, `${state.players[winnerIdx].name} is the last player standing and WINS Round ${state.roundNumber}!`, 'win');
+      return { busted: true, rank: activeBefore, lastPlayerStanding: true };
+    }
+
+    return { busted: true, rank: activeBefore, lastPlayerStanding: false };
   }
 
   function ensureDrawPile(state, rng) {
@@ -193,6 +294,8 @@
         id: p.id,
         hand: p.hand.map(cloneCard),
         roundsWon: p.roundsWon,
+        eliminated: p.eliminated,
+        bustRank: p.bustRank,
       })),
       drawPile: state.drawPile.map(cloneCard),
       discardPile: state.discardPile.map(cloneCard),
@@ -203,6 +306,7 @@
       hasDrawnThisTurn: state.hasDrawnThisTurn,
       lastDrawnCardId: state.lastDrawnCardId,
       isOpeningPlayPending: state.isOpeningPlayPending,
+      bustGracePlayerIndex: state.bustGracePlayerIndex,
       direction: state.direction,
       phase: state.phase,
       winnerIndex: state.winnerIndex,
@@ -215,6 +319,8 @@
     for (let i = 0; i < snap.players.length; i++) {
       state.players[i].hand = snap.players[i].hand.map(cloneCard);
       state.players[i].roundsWon = snap.players[i].roundsWon;
+      state.players[i].eliminated = !!snap.players[i].eliminated;
+      state.players[i].bustRank = snap.players[i].bustRank ?? null;
     }
     state.drawPile = snap.drawPile.map(cloneCard);
     state.discardPile = snap.discardPile.map(cloneCard);
@@ -225,6 +331,7 @@
     state.hasDrawnThisTurn = snap.hasDrawnThisTurn;
     state.lastDrawnCardId = snap.lastDrawnCardId;
     state.isOpeningPlayPending = snap.isOpeningPlayPending;
+    state.bustGracePlayerIndex = snap.bustGracePlayerIndex ?? null;
     state.direction = snap.direction;
     state.phase = snap.phase;
     state.winnerIndex = snap.winnerIndex;
@@ -244,6 +351,8 @@
       roundsWon: 0,
       totalPenaltyPoints: 0,
       declaredLastCard: false,
+      eliminated: false,
+      bustRank: null,
       colorIndex: idx,
     }));
 
@@ -272,6 +381,7 @@
       hasDrawnThisTurn: false,
       lastDrawnCardId: null,
       isOpeningPlayPending: false,
+      bustGracePlayerIndex: null,
       phase: 'playing', // 'playing' | 'awaiting_suit' | 'round_over'
       suitPickerContext: null, // { playerIndex, cardId, sweepInfo }
       winnerIndex: null,
@@ -297,6 +407,7 @@
     state.pendingPenalty = null;
     state.hasDrawnThisTurn = false;
     state.lastDrawnCardId = null;
+    state.bustGracePlayerIndex = null;
     state.phase = 'playing';
     state.suitPickerContext = null;
     state.winnerIndex = null;
@@ -307,6 +418,8 @@
     for (const p of state.players) {
       p.hand = [];
       p.declaredLastCard = false;
+      p.eliminated = false;
+      p.bustRank = null;
     }
 
     // Deal base hand size (round-robin feels authentic)
@@ -978,7 +1091,23 @@
       };
     }
 
-    // Advance turn
+    // Advance turn (check end-of-turn bust grace period first!)
+    const bustRes = resolveEndOfTurnBust(state, playerIndex);
+    if (bustRes.lastPlayerStanding) {
+      recordMoveForChallenge(state, playerIndex, 'play', [card], wasIllegal, check.reason, snapshotBefore);
+      return {
+        ok: true,
+        cards: [card],
+        wasIllegal,
+        needsSuitPicker: false,
+        won: true,
+        busted: bustRes.busted,
+        bustRank: bustRes.rank,
+        effectText: effect.effectText,
+        skippedPlayerIndex: null,
+      };
+    }
+
     state.currentPlayerIndex = effect.nextIndex;
     const msg = neutralizedSwitcher
       ? `${player.name} played ${formatCard(card)} on a Switcher — neutralized! Suit stays ${SUIT_META[state.activeSuit]?.label || '?'}.`
@@ -993,6 +1122,8 @@
       wasIllegal,
       needsSuitPicker: false,
       neutralizedSwitcher,
+      busted: bustRes.busted,
+      bustRank: bustRes.rank,
       effectText: effect.effectText,
       skippedPlayerIndex: effect.skippedPlayerIndex,
     };
@@ -1116,6 +1247,22 @@
       };
     }
 
+    const bustRes = resolveEndOfTurnBust(state, playerIndex);
+    if (bustRes.lastPlayerStanding) {
+      recordMoveForChallenge(state, playerIndex, 'sweep', ordered, wasIllegal, check.reason, snapshotBefore);
+      return {
+        ok: true,
+        cards: ordered,
+        wasIllegal,
+        needsSuitPicker: false,
+        won: true,
+        busted: bustRes.busted,
+        bustRank: bustRes.rank,
+        effectText: effect.effectText,
+        skippedPlayerIndex: null,
+      };
+    }
+
     state.currentPlayerIndex = effect.nextIndex;
     addLog(
       state,
@@ -1129,6 +1276,8 @@
       cards: ordered,
       wasIllegal,
       needsSuitPicker: false,
+      busted: bustRes.busted,
+      bustRank: bustRes.rank,
       effectText: effect.effectText,
       skippedPlayerIndex: effect.skippedPlayerIndex,
     };
@@ -1150,7 +1299,11 @@
     state.activeSuit = suit;
     state.phase = 'playing';
     state.suitPickerContext = null;
-    state.currentPlayerIndex = getNextPlayerIndex(state, ctx.playerIndex, 1);
+
+    const bustRes = resolveEndOfTurnBust(state, ctx.playerIndex);
+    if (!bustRes.lastPlayerStanding) {
+      state.currentPlayerIndex = getNextPlayerIndex(state, ctx.playerIndex, 1);
+    }
 
     if (ctx.actionType === 'sweep') {
       const summary = ctx.allCards.map(formatCard).join(' → ');
@@ -1220,18 +1373,32 @@
     addLog(state, `${player.name} drew 1 card.`, 'draw');
 
     if (!playable && state.ruleMode === 'strict') {
-      // Auto end turn after drawing an unplayable card
+      // Auto end turn after drawing an unplayable card (check bust grace period!)
       state.hasDrawnThisTurn = false;
       state.lastDrawnCardId = null;
-      state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
-      return { ok: true, card, playable: false, autoEnded: true, reshuffled };
+      const bustRes = resolveEndOfTurnBust(state, playerIndex, rng);
+      if (!bustRes.lastPlayerStanding) {
+        state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
+      }
+      return {
+        ok: true,
+        card,
+        playable: false,
+        autoEnded: true,
+        reshuffled,
+        busted: bustRes.busted,
+        bustRank: bustRes.rank,
+        won: bustRes.lastPlayerStanding,
+      };
     }
 
-    return { ok: true, card, playable, autoEnded: false, reshuffled };
+    const bustWarning = checkAndTriggerBustWarning(state, playerIndex);
+    return { ok: true, card, playable, autoEnded: false, reshuffled, bustWarning };
   }
 
   /**
-   * Accepts an active draw penalty (+2, +4, +5, +7, ...) and ends the turn.
+   * Accepts an active draw penalty (+2, +4, +5, +7, ...).
+   * OVERRIDE: Stack resets to 0 and turn does NOT end — player continues with a normal turn!
    */
   function acceptPenalty(state, playerIndex, rng) {
     const player = state.players[playerIndex];
@@ -1258,17 +1425,19 @@
     if (player.hand.length > 1) player.declaredLastCard = false;
 
     state.pendingPenalty = null;
+    // Turn does NOT end! Player may now take a normal turn (play a legal card or draw 1 normal card)
     state.hasDrawnThisTurn = false;
     state.lastDrawnCardId = null;
-    state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
+
+    const bustWarning = checkAndTriggerBustWarning(state, playerIndex);
 
     addLog(
       state,
-      `${player.name} absorbed the penalty and drew ${drawnCards.length} card${drawnCards.length === 1 ? '' : 's'}! Turn ends.`,
+      `${player.name} drew ${drawnCards.length} penalty card${drawnCards.length === 1 ? '' : 's'} — stack cleared, now takes a normal turn!`,
       'penalty'
     );
 
-    return { ok: true, drawnCards, amount: drawnCards.length, reshuffled: reshuffledAny };
+    return { ok: true, drawnCards, amount: drawnCards.length, reshuffled: reshuffledAny, bustWarning };
   }
 
   /**
@@ -1308,9 +1477,18 @@
 
     state.hasDrawnThisTurn = false;
     state.lastDrawnCardId = null;
-    state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
+    const bustRes = resolveEndOfTurnBust(state, playerIndex);
+    if (!bustRes.lastPlayerStanding) {
+      state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
+    }
     addLog(state, `${player.name} ended their turn.`, 'info');
-    return { ok: true, wasIllegal: false };
+    return {
+      ok: true,
+      wasIllegal: false,
+      busted: bustRes.busted,
+      bustRank: bustRes.rank,
+      won: bustRes.lastPlayerStanding,
+    };
   }
 
   /**
@@ -1434,6 +1612,9 @@
     shuffle,
     getTopCard,
     getNextPlayerIndex,
+    getActivePlayerCount,
+    checkAndTriggerBustWarning,
+    resolveEndOfTurnBust,
     ensureDrawPile,
     createGameState,
     setupRound,
