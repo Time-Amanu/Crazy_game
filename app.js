@@ -70,9 +70,13 @@
 
     // Setup
     presetBtns: $('preset-buttons'),
+    pcDisplay: $('player-count-display'),
     pcPills: $('player-count-pills'),
+    btnPcMinus: $('btn-pc-minus'),
+    btnPcPlus: $('btn-pc-plus'),
     lobbyBustHint: $('lobby-bust-hint'),
     hsDisplay: $('hand-size-display'),
+    hsAutoBadge: $('hand-size-auto-badge'),
     btnHsMinus: $('btn-hs-minus'),
     btnHsPlus: $('btn-hs-plus'),
     btnHsAuto: $('btn-hs-auto'),
@@ -376,6 +380,7 @@
   // ---------- SETUP SCREEN UI ----------
 
   function renderSetupScreen() {
+    el.pcDisplay.textContent = setupState.playerCount;
     el.pcPills.querySelectorAll('.pill-btn').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.count) === setupState.playerCount);
     });
@@ -385,6 +390,7 @@
       : `No bust limit (1v1) · Start: ${setupState.handSize} each`;
 
     el.hsDisplay.textContent = setupState.handSize;
+    el.hsAutoBadge.classList.toggle('hidden', !setupState.handSizeAuto);
     el.presetBtns.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.preset === setupState.preset));
     el.dirBtns.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.dir === setupState.direction));
 
@@ -1643,6 +1649,8 @@
       const btn = e.target.closest('.pill-btn');
       if (btn) setPlayerCount(Number(btn.dataset.count));
     });
+    el.btnPcMinus.addEventListener('click', () => setPlayerCount(setupState.playerCount - 1));
+    el.btnPcPlus.addEventListener('click', () => setPlayerCount(setupState.playerCount + 1));
     el.btnHsMinus.addEventListener('click', () => {
       setupState.handSizeAuto = false;
       setupState.handSize = Math.max(2, setupState.handSize - 1);
