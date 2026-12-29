@@ -379,6 +379,7 @@
       pendingPenalty: null, // { amount: number, requiresTwoOfSpades: boolean }
       currentPlayerIndex: 0,
       hasDrawnThisTurn: false,
+      postDrawAfterPenalty: false,
       lastDrawnCardId: null,
       isOpeningPlayPending: false,
       bustGracePlayerIndex: null,
@@ -406,6 +407,7 @@
     state.lastCardIsSwitcher = false;
     state.pendingPenalty = null;
     state.hasDrawnThisTurn = false;
+    state.postDrawAfterPenalty = false;
     state.lastDrawnCardId = null;
     state.bustGracePlayerIndex = null;
     state.phase = 'playing';
@@ -1340,7 +1342,8 @@
   /**
    * Draw 1 card on a normal turn (cannot draw during penalty — use acceptPenalty instead).
    */
-  function drawCard(state, playerIndex, rng) {
+  function drawCard(state, playerIndex, rng, opts) {
+    const deferAutoEnd = !!(opts && opts.deferAutoEnd);
     const player = state.players[playerIndex];
     if (!player || playerIndex !== state.currentPlayerIndex || state.phase !== 'playing') {
       return { ok: false, error: 'Not your turn.' };
@@ -1372,9 +1375,10 @@
 
     addLog(state, `${player.name} drew 1 card.`, 'draw');
 
-    if (!playable && state.ruleMode === 'strict') {
+    if (!playable && state.ruleMode === 'strict' && !deferAutoEnd) {
       // Auto end turn after drawing an unplayable card (check bust grace period!)
       state.hasDrawnThisTurn = false;
+      state.postDrawAfterPenalty = false;
       state.lastDrawnCardId = null;
       const bustRes = resolveEndOfTurnBust(state, playerIndex, rng);
       if (!bustRes.lastPlayerStanding) {
@@ -1394,6 +1398,59 @@
 
     const bustWarning = checkAndTriggerBustWarning(state, playerIndex);
     return { ok: true, card, playable, autoEnded: false, reshuffled, bustWarning };
+  }
+
+  /**
+   * Forces a timeout draw + immediate turn end (used when NORMAL_TURN_SECONDS hits 0).
+   */
+  function forceTimeoutDrawAndEnd(state, playerIndex, rng) {
+    const player = state.players[playerIndex];
+    if (!player || playerIndex !== state.currentPlayerIndex || state.phase !== 'playing') {
+      return { ok: false, error: 'Not your turn.' };
+    }
+    clearMoveChallenge(state);
+    let drawnCount = 0;
+    let reshuffledAny = false;
+    if (state.pendingPenalty && state.pendingPenalty.amount > 0) {
+      const amount = state.pendingPenalty.amount;
+      for (let i = 0; i < amount; i++) {
+        const { card, reshuffled } = drawOneFromPile(state, rng);
+        if (reshuffled) reshuffledAny = true;
+        if (!card) break;
+        player.hand.push(card);
+        drawnCount++;
+      }
+      state.pendingPenalty = null;
+    } else if (!state.hasDrawnThisTurn) {
+      const { card, reshuffled } = drawOneFromPile(state, rng);
+      if (reshuffled) reshuffledAny = true;
+      if (card) {
+        player.hand.push(card);
+        drawnCount = 1;
+      }
+    }
+    if (player.hand.length > 1) player.declaredLastCard = false;
+    state.hasDrawnThisTurn = false;
+    state.postDrawAfterPenalty = false;
+    state.lastDrawnCardId = null;
+
+    const bustRes = resolveEndOfTurnBust(state, playerIndex, rng);
+    if (!bustRes.lastPlayerStanding) {
+      state.currentPlayerIndex = getNextPlayerIndex(state, playerIndex, 1);
+    }
+    addLog(
+      state,
+      `${player.name} ran out of time — drew ${drawnCount} card${drawnCount === 1 ? '' : 's'} and turn ended.`,
+      'system'
+    );
+    return {
+      ok: true,
+      drawnCount,
+      reshuffled: reshuffledAny,
+      busted: bustRes.busted,
+      bustRank: bustRes.rank,
+      won: bustRes.lastPlayerStanding,
+    };
   }
 
   /**
@@ -1425,8 +1482,9 @@
     if (player.hand.length > 1) player.declaredLastCard = false;
 
     state.pendingPenalty = null;
-    // Turn does NOT end! Player may now take a normal turn (play a legal card or draw 1 normal card)
+    // Turn does NOT end! Player may now take a normal turn (play a legal card, draw 1 normal card, or Skip Turn)
     state.hasDrawnThisTurn = false;
+    state.postDrawAfterPenalty = true;
     state.lastDrawnCardId = null;
 
     const bustWarning = checkAndTriggerBustWarning(state, playerIndex);
@@ -1455,7 +1513,7 @@
       return { ok: false, error: 'You must counter or accept the draw penalty.' };
     }
 
-    if (!state.hasDrawnThisTurn) {
+    if (!state.hasDrawnThisTurn && !state.postDrawAfterPenalty) {
       if (!(state.callCrazyEnabled && state.ruleMode === 'honor')) {
         return { ok: false, error: 'You cannot skip your turn without drawing a card.' };
       }
@@ -1476,6 +1534,7 @@
     }
 
     state.hasDrawnThisTurn = false;
+    state.postDrawAfterPenalty = false;
     state.lastDrawnCardId = null;
     const bustRes = resolveEndOfTurnBust(state, playerIndex);
     if (!bustRes.lastPlayerStanding) {
@@ -1629,6 +1688,7 @@
     playSweep,
     choosePendingSuit,
     drawCard,
+    forceTimeoutDrawAndEnd,
     acceptPenalty,
     endTurn,
     callCrazy,

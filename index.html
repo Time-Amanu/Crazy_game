@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>CRAZY — 54-Card Poker-Table Edition</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
+
 <body>
   <div id="app" class="app-root">
     <!-- Decorative confetti canvas -->
@@ -67,12 +69,16 @@
               </div>
 
               <div class="field-group">
-                <label class="field-label">Starting Hand <span id="hand-size-auto-badge" class="badge-mini">AUTO</span></label>
+                <label class="field-label">Starting Hand <span id="hand-size-auto-badge"
+                    class="badge-mini">AUTO</span></label>
                 <div class="stepper">
-                  <button type="button" class="step-btn" id="btn-hs-minus" aria-label="Decrease starting hand size">−</button>
+                  <button type="button" class="step-btn" id="btn-hs-minus"
+                    aria-label="Decrease starting hand size">−</button>
                   <span id="hand-size-display" class="stepper-value">8</span>
-                  <button type="button" class="step-btn" id="btn-hs-plus" aria-label="Increase starting hand size">+</button>
-                  <button type="button" class="btn-link" id="btn-hs-auto" title="Reset to recommended size">Auto</button>
+                  <button type="button" class="step-btn" id="btn-hs-plus"
+                    aria-label="Increase starting hand size">+</button>
+                  <button type="button" class="btn-link" id="btn-hs-auto"
+                    title="Reset to recommended size">Auto</button>
                 </div>
                 <span class="field-hint">2p: 10 · 3–4p: 8 · 5–6p: 6</span>
               </div>
@@ -90,7 +96,8 @@
               <div class="toggle-row">
                 <div>
                   <label class="field-label" style="margin:0;">Call Crazy Rule</label>
-                  <span id="cc-toggle-hint" class="field-hint">OFF — Automatic enforcement, fast friction-free turns.</span>
+                  <span id="cc-toggle-hint" class="field-hint">OFF — Automatic enforcement, fast friction-free
+                    turns.</span>
                 </div>
                 <div class="segmented compact-seg" id="cc-toggle-buttons">
                   <button type="button" class="seg-btn active" data-cc="off">OFF</button>
@@ -195,7 +202,9 @@
               </div>
 
               <div class="pile-slot">
-                <div id="discard-zone" class="discard-zone" role="button" tabindex="0" title="Click to inspect previous player's last drop" aria-label="Discard pile — click to inspect last play or drag a card here">
+                <div id="discard-zone" class="discard-zone" role="button" tabindex="0"
+                  title="Click to inspect previous player's last drop"
+                  aria-label="Discard pile — click to inspect last play or drag a card here">
                   <div id="discard-stack" class="discard-stack"></div>
                   <div id="discard-drop-hint" class="discard-drop-hint">Drop</div>
                 </div>
@@ -229,6 +238,9 @@
                 <span id="human-wins" class="seat-wins-mini">🏆 0</span>
                 <span id="human-card-count" class="count-badge">8</span>
                 <span id="human-turn-status" class="turn-status-pill">Your Turn</span>
+                <span id="no-play-pill" class="no-play-pill hidden">No playable cards</span>
+                <span id="human-timer-text" class="timer-text hidden">15s</span>
+                <span id="human-timer-bar" class="turn-timer-bar"></span>
               </div>
               <div class="hand-tools">
                 <button id="btn-sort-suit" class="btn-sort active" type="button" title="Sort by suit">Suit</button>
@@ -260,7 +272,8 @@
     <!-- ==================== COMPACT POPOVERS & MODALS ==================== -->
 
     <!-- Scoreboard Popover -->
-    <div id="scoreboard-popover" class="floating-popover scoreboard-popover hidden" role="dialog" aria-label="Round wins scoreboard">
+    <div id="scoreboard-popover" class="floating-popover scoreboard-popover hidden" role="dialog"
+      aria-label="Round wins scoreboard">
       <div class="dp-header">
         <span class="dp-title">Round Wins</span>
         <button id="btn-sb-close" class="dp-close-btn" type="button" aria-label="Close">✕</button>
@@ -309,7 +322,8 @@
     </aside>
 
     <!-- Suit Picker Overlay (compact over center table) -->
-    <div id="suit-modal" class="modal-backdrop modal-compact hidden" role="dialog" aria-modal="true" aria-labelledby="suit-modal-title">
+    <div id="suit-modal" class="modal-backdrop modal-compact hidden" role="dialog" aria-modal="true"
+      aria-labelledby="suit-modal-title">
       <div class="modal-box suit-modal-box">
         <h2 id="suit-modal-title" class="modal-title">Pick Active Suit</h2>
         <div class="suit-grid">
@@ -342,7 +356,8 @@
     </div>
 
     <!-- 7-Sweep Combo Builder (compact floating overlay) -->
-    <div id="sweep-modal" class="modal-backdrop modal-compact hidden" role="dialog" aria-modal="true" aria-labelledby="sweep-modal-title">
+    <div id="sweep-modal" class="modal-backdrop modal-compact hidden" role="dialog" aria-modal="true"
+      aria-labelledby="sweep-modal-title">
       <div class="modal-box sweep-modal-box">
         <div class="modal-header">
           <div>
@@ -444,28 +459,40 @@
           <div class="rule-block">
             <h3>Deck &amp; Rounds</h3>
             <ul>
-              <li><strong>54 cards:</strong> 52 standard + 2 Jokers. Jokers can be dealt/drawn normally, but cannot be the very first card played or flipped.</li>
-              <li><strong>Starting hand:</strong> 2p=10, 3–4p=8, 5–6p=6. <strong>Round 2+:</strong> Previous winner gets <strong>+1 extra card</strong> and opens (no Joker).</li>
-              <li><strong>Deck Exhaustion:</strong> Top discard stays; rest reshuffles (double-pass crypto Fisher-Yates).</li>
-              <li><strong>Hand-Limit Bust Grace:</strong> 5–6p: 13 · 4p: 16 · 3p: 19 (2p: no limit). Hitting the limit triggers a warning — drop below it before ending your turn or bust &amp; reshuffle your hand into the draw pile!</li>
+              <li><strong>54 cards:</strong> 52 standard + 2 Jokers. Jokers can be dealt/drawn normally, but cannot be
+                the very first card played or flipped.</li>
+              <li><strong>Starting hand:</strong> 2p=10, 3–4p=8, 5–6p=6. <strong>Round 2+:</strong> Previous winner gets
+                <strong>+1 extra card</strong> and opens (no Joker).</li>
+              <li><strong>Deck Exhaustion:</strong> Top discard stays; rest reshuffles (double-pass crypto
+                Fisher-Yates).</li>
+              <li><strong>Hand-Limit Bust Grace:</strong> 5–6p: 13 · 4p: 16 · 3p: 19 (2p: no limit). Hitting the limit
+                triggers a warning — drop below it before ending your turn or bust &amp; reshuffle your hand into the
+                draw pile!</li>
             </ul>
           </div>
           <div class="rule-block">
             <h3>Core Play &amp; Powers</h3>
             <ul>
-              <li>Match active <strong>suit</strong> or <strong>rank</strong> (matching rank changes suit). Must draw 1 before passing.</li>
-              <li><strong>Switchers (8, J, Joker):</strong> Wild (not on +2/+5 stacks; no Joker opener). Back-to-back Switcher is neutralized.</li>
+              <li>Match active <strong>suit</strong> or <strong>rank</strong> (matching rank changes suit). Must draw 1
+                before passing.</li>
+              <li><strong>Switchers (8, J, Joker):</strong> Wild (not on +2/+5 stacks; no Joker opener). Back-to-back
+                Switcher is neutralized.</li>
               <li><strong>5 (Skip):</strong> Skips next player (extra turn in 1v1).</li>
-              <li><strong>7 (Suit Sweep):</strong> Drop all cards of the 7’s suit + Switchers (supports Rank-Bridge). Choose bottom &amp; top card.</li>
-              <li><strong>2 (+2) &amp; A♠ (+5):</strong> Stackable attacks. Only <strong>2♠</strong> counters A♠ (+7); then any 2 stacks (+9, +11…). Drawing a penalty clears the stack and you <strong>still take your normal turn</strong>!</li>
+              <li><strong>7 (Suit Sweep):</strong> Drop all cards of the 7’s suit + Switchers (supports Rank-Bridge).
+                Choose bottom &amp; top card.</li>
+              <li><strong>2 (+2) &amp; A♠ (+5):</strong> Stackable attacks. Only <strong>2♠</strong> counters A♠ (+7);
+                then any 2 stacks (+9, +11…). Drawing a penalty clears the stack and you <strong>still take your normal
+                  turn</strong>!</li>
             </ul>
           </div>
           <div class="rule-block">
             <h3>Call Crazy Toggle</h3>
             <ul>
               <li><strong>OFF:</strong> Clean automatic rule enforcement. No Last Card or Call Crazy buttons.</li>
-              <li><strong>ON (Strict):</strong> Only missed <strong>Last Card!</strong> callouts can be challenged (+5 cards).</li>
-              <li><strong>ON (Honor):</strong> Any illegal move, illegal skip, or missed Last Card can be called out (+5 cards; illegal move reversed).</li>
+              <li><strong>ON (Strict):</strong> Only missed <strong>Last Card!</strong> callouts can be challenged (+5
+                cards).</li>
+              <li><strong>ON (Honor):</strong> Any illegal move, illegal skip, or missed Last Card can be called out (+5
+                cards; illegal move reversed).</li>
             </ul>
           </div>
         </div>
@@ -481,4 +508,5 @@
   <script src="ai.js"></script>
   <script src="app.js"></script>
 </body>
+
 </html>

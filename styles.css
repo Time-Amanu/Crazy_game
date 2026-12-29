@@ -1275,16 +1275,56 @@ html, body {
   gap: 8px;
 }
 .human-nameplate {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 3px 10px;
+  padding: 4px 10px 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 .human-nameplate.is-bust-warn { border-color: var(--accent-amber); }
 .human-nameplate.is-bust-danger { border-color: var(--accent-red); }
+
+/* Thin sleek turn countdown bar (turns amber in final 3 seconds) */
+.turn-timer-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: #22c55e;
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: background-color 0.2s ease;
+  pointer-events: none;
+}
+.turn-timer-bar.is-amber {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+.turn-timer-bar.is-paused {
+  opacity: 0.45;
+}
+.no-play-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.timer-text {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #86efac;
+  min-width: 24px;
+  text-align: right;
+}
+.timer-text.is-amber { color: #fbbf24; }
 
 .turn-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
 .turn-dot.active { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
